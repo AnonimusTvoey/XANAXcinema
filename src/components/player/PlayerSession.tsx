@@ -16,6 +16,7 @@ import type { Episode, Playback, PlayerTrack, SkipInterval } from "../../lib/typ
 import { emitTo, listen } from "@tauri-apps/api/event";
 import {
   currentMonitor,
+  cursorPosition,
   getCurrentWindow,
   LogicalSize,
   PhysicalPosition,
@@ -239,11 +240,17 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     setSubStyle((current) => ({ ...current, ...patch }));
   }, []);
 
+  const lastPokeEmit = useRef(0);
   const pokeControls = useCallback(() => {
-    const wasHover = hoverRef.current;
     hoverRef.current = true;
     setControlsHover(true);
-    if (!wasHover) {
+    // Emit poke regularly (throttled), not only on hover transitions:
+    // if the dock was hidden by a focus change while the mouse was
+    // already moving, a transition-only poke would never re-fire and
+    // the controls would stay gone until a taskbar click (focus gain).
+    const now = Date.now();
+    if (now - lastPokeEmit.current > 300) {
+      lastPokeEmit.current = now;
       void emitTo("player-overlay", "dock://poke", {}).catch(() => undefined);
     }
     if (controlsIdleTimer.current) window.clearTimeout(controlsIdleTimer.current);
@@ -252,6 +259,37 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       setControlsHover(false);
     }, 2000);
   }, []);
+
+  // Wake-up failsafe: poll the physical cursor position while in native
+  // mode. Mouse events over the mpv surface may never reach either
+  // webview, but cursor movement still means "user is here" — poke the
+  // dock (which shows itself on poke) so controls always come back.
+  useEffect(() => {
+    if (engine !== "native") return;
+    let disposed = false;
+    let last: { x: number; y: number } | null = null;
+    const timer = window.setInterval(() => {
+      void (async () => {
+        try {
+          const pos = await cursorPosition();
+          if (disposed) return;
+          if (
+            last &&
+            (Math.abs(pos.x - last.x) > 4 || Math.abs(pos.y - last.y) > 4)
+          ) {
+            pokeControls();
+          }
+          last = { x: pos.x, y: pos.y };
+        } catch {
+          /* cursor polling is best-effort */
+        }
+      })();
+    }, 500);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [engine, pokeControls]);
 
   useEffect(() => {
     controlsVisibleRef.current = controlsVisible;
@@ -793,6 +831,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         const sync = async () => {
           try {
             const [pos, size] = await Promise.all([win.outerPosition(), win.outerSize()]);
+            await overlay.show().catch(() => undefined);
             await overlay.setPosition(new PhysicalPosition(pos.x, pos.y));
             await overlay.setSize(new PhysicalSize(size.width, size.height));
           } catch {

@@ -132,6 +132,12 @@ export function PlayerOverlayDock() {
 
   const poke = () => {
     setHover(true);
+    // Self-heal: if this window was hidden by a focus change, a poke
+    // (mouse activity detected by the main window / cursor polling)
+    // brings it back on screen immediately.
+    void getCurrentWindow()
+      .show()
+      .catch(() => undefined);
     if (idleTimer.current) window.clearTimeout(idleTimer.current);
     idleTimer.current = window.setTimeout(() => setHover(false), 2000);
   };
