@@ -215,6 +215,7 @@ export function Details() {
   // earlier response overwrite the newest search/streams state.
   const searchSeq = useRef(0);
   const streamsSeq = useRef(0);
+  const matchSeq = useRef(0);
   const [sourcesAnchor, setSourcesAnchor] = useState<{ top: number; right: number } | null>(
     null,
   );
@@ -680,6 +681,10 @@ export function Details() {
 
   const selectMatch = useCallback(
     async (status: ProviderStatus, match: ProviderMatch) => {
+      // Sequence guard: rapid clicks on different matches must not let
+      // a slow earlier response overwrite the newest selection (the
+      // same guard loadStreams already had via streamsSeq).
+      const seq = ++matchSeq.current;
       setUnifiedName(null);
       unifiedAlternatesRef.current = null;
       setSelectedProvider(status.provider);
@@ -691,6 +696,7 @@ export function Details() {
       setTranslationsLoading(true);
       try {
         const list = await api.providerTranslations(status.provider, match.url);
+        if (seq !== matchSeq.current) return;
         setTranslations(list);
         if (list.length === 1) {
           await loadStreams(status.provider, match, list[0]);
@@ -698,10 +704,11 @@ export function Details() {
           setStreamError("У источника нет озвучек для этого тайтла.");
         }
       } catch (error) {
+        if (seq !== matchSeq.current) return;
         setSourceError(String(error));
         toast("Не удалось получить озвучки", "error", String(error));
       } finally {
-        setTranslationsLoading(false);
+        if (seq === matchSeq.current) setTranslationsLoading(false);
       }
     },
     [loadStreams],
@@ -1153,6 +1160,24 @@ export function Details() {
   ): Promise<boolean> => {
     const cancelled = () =>
       token !== undefined && startTokenRef.current !== token;
+    // Per-candidate deadlines: a hung provider (Turnstile gate, dead
+    // token) used to stall the splash for minutes across up to 4
+    // sequential attempts. Invoke cannot be aborted, but racing lets
+    // the next candidate start; sequence guards in loadStreams keep a
+    // late-finishing loser from overwriting the winner's state.
+    const withTimeout = async <T,>(work: Promise<T>, ms: number): Promise<T | null> => {
+      let timer: number | undefined;
+      try {
+        return await Promise.race([
+          work,
+          new Promise<null>((resolve) => {
+            timer = window.setTimeout(() => resolve(null), ms);
+          }),
+        ]);
+      } finally {
+        if (timer !== undefined) window.clearTimeout(timer);
+      }
+    };
     const candidates: { status: ProviderStatus; match: ProviderMatch; score: number }[] = [];
     for (const status of list) {
       if (!status.ok) continue;
@@ -1181,8 +1206,13 @@ export function Details() {
       setStreamError(null);
       setSourceError(null);
       try {
-        const trs = await api.providerTranslations(best.status.provider, best.match.url);
+        const trsOrNull = await withTimeout(
+          api.providerTranslations(best.status.provider, best.match.url),
+          12000,
+        );
         if (cancelled()) return false;
+        if (!trsOrNull) continue;
+        const trs = trsOrNull;
         setTranslations(trs);
         // Resume with the dub the user actually watched last time.
         const storedVoice = latestProgress?.voice;
@@ -1190,9 +1220,13 @@ export function Details() {
           (storedVoice ? trs.find((t) => t.name === storedVoice) : undefined) ??
           pickTranslation(trs);
         if (!tr) continue;
-        const fetched = await loadStreams(best.status.provider, best.match, tr, s, e);
+        const fetchedOrNull = await withTimeout(
+          loadStreams(best.status.provider, best.match, tr, s, e),
+          20000,
+        );
         if (cancelled()) return false;
-        if (!fetched.length) continue;
+        if (!fetchedOrNull?.length) continue;
+        const fetched = fetchedOrNull;
         // Other providers' top matches feed the player's voice list in
         // the background — playback itself starts right now.
         const extraCandidates = candidates
@@ -1287,6 +1321,7 @@ export function Details() {
           isTv ? s : undefined,
           isTv ? e : undefined,
         );
+        if (cancelled()) return;
         if (list.length > 0) {
           let title: string | undefined;
           if (isTv && s !== effectiveSeason) {
@@ -1304,8 +1339,11 @@ export function Details() {
             episodeTitle: title,
             startToken: token,
           });
+          return;
         }
-        return;
+        // Selected source/dub yielded nothing for this episode: fall
+        // through to search + autopick instead of returning silently
+        // (Play appeared dead with the splash simply closing).
       }
       if (cancelled()) return;
       const searched =
@@ -1428,6 +1466,17 @@ export function Details() {
     if (!wantsPlay && !wantsResume) return;
     if (wantsResume && progressQ.loading) return;
     autoStarted.current = true;
+    // Consume the one-shot params: without this, pressing Back to this
+    // URL remounted Details and auto-played again instead of just
+    // opening the page.
+    {
+      const next = new URLSearchParams(params);
+      next.delete("play");
+      next.delete("resume");
+      if (next.toString() !== params.toString()) {
+        setParams(next, { replace: true });
+      }
+    }
 
     void (async () => {
       if (!isTv) {
@@ -1490,7 +1539,16 @@ export function Details() {
   const removeLibrary = useCallback(async () => {
     if (!data) return;
     try {
-      await api.libraryRemove(data.id, data.mediaType);
+      // Also drop watch progress: otherwise the Library page's merged
+      // list re-synthesizes this title from progress and the deletion
+      // appears to do nothing.
+      const results = await Promise.allSettled([
+        api.libraryRemove(data.id, data.mediaType),
+        api.progressRemove(data.id, data.mediaType),
+      ]);
+      if (results.every((result) => result.status === "rejected")) {
+        throw new Error("Не удалось удалить запись");
+      }
       bump();
       toast("Удалено из библиотеки", "info", data.title);
     } catch (error) {
@@ -2103,6 +2161,8 @@ export function Details() {
             season={effectiveSeason}
             episodes={episodes}
             loading={episodesQ.loading}
+            error={episodesQ.error}
+            onRetry={episodesQ.reload}
             selectedEpisode={effectiveEpisode}
             progressMap={progressMap}
             onSelect={changeEpisode}

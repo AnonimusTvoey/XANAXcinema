@@ -542,7 +542,11 @@ pub fn sync_overlay_to_client(app: &AppHandle) {
             Err(_) => return,
         };
         if IsIconic(parent) != 0 {
-            return; // minimized: client rect is the taskbar icon's, not the screen's
+            // Minimized: client rect is the taskbar icon's, not the
+            // screen's — and the dock must not float over other apps for
+            // the 150-400ms until the focus-loss watchdog hides it.
+            ShowWindow(hwnd, SW_HIDE);
+            return;
         }
         let mut rect = RECT {
             left: 0,

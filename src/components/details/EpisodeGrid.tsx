@@ -12,6 +12,10 @@ interface EpisodeGridProps {
   season: number;
   episodes: Episode[];
   loading: boolean;
+  /** Fetch failure message — shown with a retry instead of the misleading
+      "no episodes" empty text (previously errors were silent). */
+  error?: string | null;
+  onRetry?: () => void;
   selectedEpisode: number;
   progressMap: Map<string, ProgressEntry>;
   onSelect: (episode: number) => void;
@@ -23,6 +27,8 @@ export function EpisodeGrid({
   season,
   episodes,
   loading,
+  error,
+  onRetry,
   selectedEpisode,
   progressMap,
   onSelect,
@@ -49,6 +55,24 @@ export function EpisodeGrid({
   }
 
   if (!loading && episodes.length === 0) {
+    if (error) {
+      return (
+        <div className="rounded-2xl border border-dashed border-white/[0.08] px-4 py-8 text-center">
+          <p className="text-[11.5px] text-white/45">
+            Не удалось загрузить серии: {error}
+          </p>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-3 rounded-full border border-white/[0.12] bg-white/[0.06] px-4 py-1.5 text-[11px] font-medium text-white/75 transition hover:bg-white/[0.11] hover:text-white active:scale-[0.97]"
+            >
+              Повторить
+            </button>
+          )}
+        </div>
+      );
+    }
     return (
       <p className="rounded-2xl border border-dashed border-white/[0.08] px-4 py-8 text-center text-[11.5px] text-white/30">
         В этом сезоне нет серий.

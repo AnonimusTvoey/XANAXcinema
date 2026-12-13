@@ -4,13 +4,8 @@ import Hls from "hls.js";
 import {
   AlertTriangle,
   ChevronLeft,
-  Pause,
   Play,
-  RotateCcw,
-  RotateCw,
   SkipForward,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
 import type { Episode, Playback, PlayerTrack, SkipInterval } from "../../lib/types";
 import { emitTo, listen } from "@tauri-apps/api/event";
@@ -40,22 +35,27 @@ import {
   preferredStream,
   type SubStyle,
 } from "./PlayerControls";
+import {
+  PlayerHud,
+  tapZoneFromClientX,
+  useTapZones,
+  type PlayerHudData,
+} from "./PlayerHud";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import logoUrl from "../../assets/logo.png";
 
 type Engine = "probing" | "native" | "web";
 
-/** Big Netflix-style center HUD (seek / volume / play-pause flashes). */
-type Hud =
-  | { kind: "seek"; delta: number; nonce: number }
-  | { kind: "volume"; level: number; muted: boolean; nonce: number }
-  | { kind: "play" | "pause"; nonce: number };
+/** Transient Netflix/YouTube-style HUD (rendered by PlayerHud, shared
+    with the native dock). Seek flashes accumulate rapid taps. */
+type Hud = PlayerHudData;
 
 type HudInput =
   | { kind: "seek"; delta: number }
   | { kind: "volume"; level: number; muted: boolean }
-  | { kind: "play" | "pause" };
+  | { kind: "play" | "pause" }
+  | { kind: "speed"; speed: number };
 
 /** Only steal window focus on the very first native load of the app
     lifetime — auto-advancing an episode while the user works on a
@@ -273,8 +273,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const skipFetchedKey = useRef<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hud, setHud] = useState<Hud | null>(null);
+  const hudRef = useRef<Hud | null>(null);
   const hudTimer = useRef<number | null>(null);
   const hudNonce = useRef(0);
+  const lastSeekAt = useRef(0);
+  const menuOpenRef = useRef(false);
+  menuOpenRef.current = menuOpen;
   const [pipOn, setPipOn] = useState(() => useUIStore.getState().pipMode);
   const pipOnRef = useRef(pipOn);
   pipOnRef.current = pipOn;
@@ -324,31 +328,42 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const controlsVisible = controlsHover || control.paused || menuOpen || ended;
   skipIntervalsRef.current = skipIntervals;
 
-  const flashHud = useCallback(
-    (next: HudInput) => {
-      hudNonce.current += 1;
-      setHud({ ...next, nonce: hudNonce.current } as Hud);
-      if (hudTimer.current) window.clearTimeout(hudTimer.current);
-      hudTimer.current = window.setTimeout(
-        () => setHud(null),
-        next.kind === "seek" ? 750 : 900,
-      );
-    },
-    [],
-  );
-
-  // Text mirror of the HUD for the native dock (which renders its own HUD).
-  const seekToastText: string | null = !hud
-    ? null
-    : hud.kind === "seek"
-      ? `${hud.delta < 0 ? "−" : "+"}${Math.abs(hud.delta)} сек`
-      : hud.kind === "volume"
-        ? hud.muted
-          ? "Без звука"
-          : `Громкость ${Math.round(hud.level)}%`
-        : hud.kind === "play"
-          ? "Играет"
-          : "Пауза";
+  const flashHud = useCallback((next: HudInput) => {
+    hudNonce.current += 1;
+    const nonce = hudNonce.current;
+    let value: Hud;
+    if (next.kind === "seek") {
+      const side = next.delta < 0 ? "left" : "right";
+      const now = Date.now();
+      const current = hudRef.current;
+      // Rapid repeated seeks (arrow spam, double/triple taps, control
+      // buttons) merge into one accumulating side flash: −10 → −20 → −30.
+      const total =
+        current?.kind === "seek" &&
+        current.side === side &&
+        now - lastSeekAt.current < 900
+          ? current.total + next.delta
+          : next.delta;
+      lastSeekAt.current = now;
+      value = { kind: "seek", delta: next.delta, total, side, nonce };
+    } else if (next.kind === "volume") {
+      value = { kind: "volume", level: next.level, muted: next.muted, nonce };
+    } else if (next.kind === "speed") {
+      value = { kind: "speed", speed: next.speed, nonce };
+    } else {
+      value = { kind: next.kind, nonce };
+    }
+    hudRef.current = value;
+    setHud(value);
+    if (hudTimer.current) window.clearTimeout(hudTimer.current);
+    hudTimer.current = window.setTimeout(
+      () => {
+        hudRef.current = null;
+        setHud(null);
+      },
+      next.kind === "seek" ? 850 : next.kind === "play" || next.kind === "pause" ? 650 : 900,
+    );
+  }, []);
 
   // Persist + apply subtitle appearance (native mpv properties / web ::cue).
   useEffect(() => {
@@ -464,6 +479,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const fullscreenRef = useRef(false);
   const lastSaved = useRef(0);
   const suppressEndedUntil = useRef(0);
+  /** Paused state captured when the same episode switches stream
+      (voice/quality/fallback): the reload must stay paused instead of
+      unexpectedly resuming. Consumed by the native/web load effects. */
+  const pausedBeforeStreamSwitch = useRef(false);
 
   useEffect(() => {
     playbackRef.current = playback;
@@ -776,7 +795,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         });
         if (!active) return;
         await api.playerVolume(controlRef.current.volume).catch(() => undefined);
-        await api.playerSpeed(1).catch(() => undefined);
+        // Preserve the user's speed across voice/quality switches.
+        await api
+          .playerSpeed(controlRef.current.speed || 1)
+          .catch(() => undefined);
         // Re-apply persisted upscale + subtitle appearance to the new mpv
         // instance (properties do not survive destroy/init per episode).
         if (upscaleModeRef.current !== "off") {
@@ -800,7 +822,13 @@ export function PlayerSession({ playback }: { playback: Playback }) {
             .setFocus()
             .catch(() => undefined);
         }
-        update({ paused: false, buffering: true });
+        if (pausedBeforeStreamSwitch.current) {
+          pausedBeforeStreamSwitch.current = false;
+          await api.playerPause(true).catch(() => undefined);
+          update({ paused: true, buffering: false });
+        } else {
+          update({ paused: false, buffering: true });
+        }
       } catch (error) {
         if (!active) return;
         toast("libmpv не открыл поток", "error", String(error));
@@ -1013,14 +1041,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       canPrev: Boolean(playback.prev),
       episodePercents,
       pip: pipOn,
-      seekToast: seekToastText,
+      hud,
       subStyle,
       buffered: control.buffered,
     }).catch(() => undefined);
     // Option lists are read from the latest render closure; control polls
     // every 450ms re-run this effect and keep the overlay state fresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, control, upscaleMode, nightOn, fullscreen, ended, skipIntervals, countdown, advancing, episodePercents, pipOn, seekToastText]);
+  }, [engine, control, upscaleMode, nightOn, fullscreen, ended, skipIntervals, countdown, advancing, episodePercents, pipOn, hud]);
 
   useEffect(() => {
     if (engine !== "native") return;
@@ -1051,7 +1079,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
             break;
           }
           case "volume":
-            setVolume(num);
+            setVolume(num, action.flash === true);
             break;
           case "mute":
             toggleMute();
@@ -1258,7 +1286,8 @@ export function PlayerSession({ playback }: { playback: Playback }) {
 
     video.volume = clamp(controlRef.current.volume / 100, 0, 1);
     video.muted = controlRef.current.muted;
-    video.playbackRate = 1;
+    // Preserve speed across voice/quality switches (was reset to 1×).
+    video.playbackRate = controlRef.current.speed || 1;
 
     const syncSubs = () => {
       const tracks: PlayerTrack[] = Array.from(video.textTracks).map(
@@ -1308,12 +1337,18 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       update({
         duration,
         ready: true,
-        buffering: false,
-        paused: video.paused,
+        buffering: !pausedBeforeStreamSwitch.current,
+        paused: pausedBeforeStreamSwitch.current ? true : video.paused,
+        speed: video.playbackRate,
         videoWidth: video.videoWidth || 0,
         videoHeight: video.videoHeight || 0,
       });
-      void video.play().catch(() => update({ paused: true, buffering: false }));
+      if (pausedBeforeStreamSwitch.current) {
+        // Same-episode voice/quality switch while paused: stay paused.
+        pausedBeforeStreamSwitch.current = false;
+      } else {
+        void video.play().catch(() => update({ paused: true, buffering: false }));
+      }
     };
 
     const onLoaded = () => {
@@ -1404,7 +1439,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         syncHlsAudio();
         syncSubs();
-        void video.play().catch(() => undefined);
+        if (!pausedBeforeStreamSwitch.current) {
+          void video.play().catch(() => undefined);
+        }
       });
       hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => syncSubs());
       hls.on(Hls.Events.ERROR, (_event, data) => {
@@ -1522,11 +1559,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
 
   useEffect(() => {
     const onChange = () => {
+      // Sync BOTH ways: leaving fullscreen via Esc/browser UI must clear
+      // the flag too (previously it latched true forever in web preview).
       const active = Boolean(document.fullscreenElement);
-      if (active) {
-        fullscreenRef.current = true;
-        setFullscreen(true);
-      }
+      fullscreenRef.current = active;
+      setFullscreen(active);
     };
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
@@ -1534,6 +1571,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
 
   /* ---------------------------------------------------------------- actions */
   const toggle = useCallback(() => {
+    // Iframe embeds own their controls: our toggle can do nothing, and
+    // flashing a play/pause HUD anyway would lie to the user.
+    if (playbackRef.current.stream.kind === "iframe") return;
     flashHud(
       controlRef.current.paused ? { kind: "play" } : { kind: "pause" },
     );
@@ -1563,10 +1603,8 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       if (engineRef.current === "native") {
         void api.playerSeek(target).catch(() => undefined);
         update({ time: target });
-        if (controlRef.current.paused) {
-          void api.playerPause(false).catch(() => undefined);
-          update({ paused: false });
-        }
+        // Seeking while paused stays paused (YouTube/Netflix behaviour):
+        // previously a seek auto-resumed playback unexpectedly.
       } else {
         const video = videoRef.current;
         if (video) video.currentTime = target;
@@ -1592,12 +1630,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       (item) => timeNow >= item.start - 2 && timeNow <= item.end,
     );
     if (interval) {
-      seek(interval.end + 0.5);
+      const target = interval.end + 0.5;
+      flashHud({ kind: "seek", delta: Math.round(target - timeNow) });
+      seek(target);
     }
-  }, [seek]);
+  }, [seek, flashHud]);
 
   const setVolume = useCallback(
-    (value: number) => {
+    (value: number, flash = false) => {
       const max = engineRef.current === "native" ? 130 : 100;
       const next = clamp(value, 0, max);
       if (engineRef.current === "native") {
@@ -1610,8 +1650,17 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         }
       }
       update({ volume: next, muted: false });
+      // Keyboard/dock-key volume changes flash the center HUD; dragging
+      // the slider itself does not (the slider is the feedback).
+      if (flash) {
+        flashHud({
+          kind: "volume",
+          level: next,
+          muted: next === 0,
+        });
+      }
     },
-    [update],
+    [update, flashHud],
   );
 
   const toggleMute = useCallback(() => {
@@ -1632,6 +1681,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
 
   const setSpeed = useCallback(
     (value: number) => {
+      flashHud({ kind: "speed", speed: value });
       update({ speed: value });
       if (engineRef.current === "native") {
         void api.playerSpeed(value).catch(() => undefined);
@@ -1640,7 +1690,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         if (video) video.playbackRate = value;
       }
     },
-    [update],
+    [update, flashHud],
   );
 
   const selectAudio = useCallback(
@@ -1690,6 +1740,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       if (next.quality && next.quality !== "Auto") {
         void settings.update("default_quality", next.quality).catch(() => undefined);
       }
+      pausedBeforeStreamSwitch.current = controlRef.current.paused;
       update({ buffering: true });
       usePlayerStore.getState().replace({
         ...playback,
@@ -1725,6 +1776,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       // it (cross-source enrichment) — quality switching must survive
       // dub switching; only synthesize a list for truly new streams.
       const known = playback.streams?.some((stream) => stream.url === next.url);
+      pausedBeforeStreamSwitch.current = controlRef.current.paused;
       usePlayerStore.getState().replace({
         ...playback,
         stream: next,
@@ -1754,6 +1806,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     const nextStream = candidates[0];
     if (!nextStream) return;
     fallbackTriedKey = key;
+    pausedBeforeStreamSwitch.current = controlRef.current.paused;
     toast("Переключился на резервный источник", "info");
     usePlayerStore.getState().replace({
       ...active,
@@ -2143,12 +2196,35 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      // Physical codes keep K/M/F/N/P/S/J/L working in the Russian
+      // layout, where event.key would be л/ь/а/т/з/ы/о/д instead.
+      const code = event.code || event.key;
+      // Discrete toggles must not fire on key-repeat (holding Space/K/M/F
+      // would strobe play state); arrows/volume intentionally repeat.
+      const discrete = [
+        "Space",
+        "KeyK",
+        "KeyM",
+        "KeyF",
+        "KeyN",
+        "KeyP",
+        "KeyS",
+        "Enter",
+        "NumpadEnter",
+        "F11",
+        "Escape",
+      ].includes(code);
+      if (event.repeat && discrete) {
+        if (code === "Space" || code === "KeyK") event.preventDefault();
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       // Space after clicking a button/slider must still toggle play:
       // the focused control would otherwise swallow it (button activation
       // on keyup / range input doing nothing). Blur it first so the
       // keyup click cannot land on the control either.
       if (
-        event.key === " " &&
+        code === "Space" &&
         target &&
         (target.tagName === "BUTTON" ||
           (target.tagName === "INPUT" &&
@@ -2159,54 +2235,61 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         toggle();
         return;
       }
+      // Typing in search/settings/subtitle-URL fields goes to the field,
+      // never to the player (Space and arrows included).
       if (
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable)
       ) {
         return;
       }
-      switch (event.key) {
-        case " ":
-        case "k":
+      switch (code) {
+        case "Space":
+        case "KeyK":
           event.preventDefault();
           toggle();
           break;
         case "ArrowLeft":
-        case "j":
+        case "KeyJ":
           event.preventDefault();
           skip(-10);
           break;
         case "ArrowRight":
-        case "l":
+        case "KeyL":
           event.preventDefault();
           skip(10);
           break;
         case "ArrowUp": {
           event.preventDefault();
           const nextVolume = clamp(controlRef.current.volume + 5, 0, 130);
-          setVolume(nextVolume);
-          flashHud({ kind: "volume", level: nextVolume, muted: false });
+          setVolume(nextVolume, true);
           break;
         }
         case "ArrowDown": {
           event.preventDefault();
           const nextVolume = clamp(controlRef.current.volume - 5, 0, 130);
-          setVolume(nextVolume);
-          flashHud({ kind: "volume", level: nextVolume, muted: nextVolume === 0 });
+          setVolume(nextVolume, true);
           break;
         }
-        case "m":
+        case "KeyM":
           toggleMute();
           break;
-        case "f":
+        case "KeyF":
+        case "F11":
+          event.preventDefault();
           void toggleFullscreen();
           break;
-        case "n":
+        case "KeyN":
           if (canNext) void advance();
           break;
+        case "KeyP":
+          void goPrev();
+          break;
         case "Enter":
+        case "NumpadEnter":
           // Confirm/play when focus is not on an interactive control
           // (buttons/inputs keep their native Enter behaviour).
           if (!target?.closest("button, a, select")) {
@@ -2214,10 +2297,15 @@ export function PlayerSession({ playback }: { playback: Playback }) {
             toggle();
           }
           break;
-        case "s":
+        case "KeyS":
           skipIntro();
           break;
         case "Escape":
+          // An open player menu (voice/subtitles/episodes/...) owns Esc
+          // and closes itself; the player must not close underneath it.
+          // Same for the app update modal when it is on screen.
+          if (menuOpenRef.current) return;
+          if (useUIStore.getState().updateModalOpen) return;
           if (pipOnRef.current) void togglePip();
           else if (fullscreenRef.current) void toggleFullscreen();
           else close();
@@ -2228,7 +2316,25 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, skip, skipIntro, setVolume, toggleMute, toggleFullscreen, togglePip, flashHud, seek, advance, close, canNext]);
+  }, [toggle, skip, skipIntro, setVolume, toggleMute, toggleFullscreen, togglePip, advance, goPrev, close, canNext]);
+
+  /* YouTube-style surface taps: single = play/pause, double-tap on the
+     left/right third = ∓10s seek (streaks accumulate), double-tap center
+     = fullscreen. Delayed-single disambiguation prevents the double
+     toggle flicker the old click+dblclick pairing caused. */
+  const handleSurfaceTap = useTapZones({
+    onSingle: toggle,
+    onDoubleSide: (side) => skip(side === "left" ? -10 : 10),
+    onDoubleCenter: () => void toggleFullscreen(),
+  });
+  const onVideoTap = (event: React.MouseEvent<HTMLElement>) => {
+    handleSurfaceTap(
+      tapZoneFromClientX(
+        event.clientX,
+        event.currentTarget.getBoundingClientRect(),
+      ),
+    );
+  };
 
   /* ------------------------------------------------------------------- view */
   const qualityOptions = useMemo(() => {
@@ -2427,8 +2533,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
               playsInline
               preload="auto"
               poster={playback.media.backdrop ?? undefined}
-              onClick={toggle}
-              onDoubleClick={() => void toggleFullscreen()}
+              onClick={onVideoTap}
             >
               {playback.stream.subtitles.map((track, index) => (
                 <track
@@ -2468,13 +2573,27 @@ export function PlayerSession({ playback }: { playback: Playback }) {
             control.ready && (
               <button
                 type="button"
-                onClick={toggle}
+                onClick={onVideoTap}
                 className="absolute inset-0 grid place-items-center bg-ink-950/15"
                 title="Воспроизвести"
               >
-                <span className="grid h-16 w-16 place-items-center rounded-full border border-white/25 bg-white/12 text-white shadow-[0_20px_60px_-16px_rgba(0,0,0,.9)] backdrop-blur-xl transition hover:scale-105 hover:bg-white hover:text-ink-950">
-                  <Play size={24} className="ml-1 fill-current" />
-                </span>
+                {/* Persistent paused disc — hidden while any transient HUD
+                    is on screen. Rendering both centered at once was the
+                    overlapping Pause+Play glyph from the bug report. */}
+                <AnimatePresence>
+                  {!hud && (
+                    <motion.span
+                      key="paused-disc"
+                      initial={{ opacity: 0, scale: 0.8 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.85 }}
+                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                      className="grid h-16 w-16 place-items-center rounded-full border border-white/25 bg-white/12 text-white shadow-[0_20px_60px_-16px_rgba(0,0,0,.9)] backdrop-blur-xl"
+                    >
+                      <Play size={24} className="ml-1 fill-current" />
+                    </motion.span>
+                  )}
+                </AnimatePresence>
               </button>
             )}
 
@@ -2548,63 +2667,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         {engine !== "native" && (
         <>
           <AnimatePresence>{skipButton}</AnimatePresence>
-          <AnimatePresence>
-            {hud && (
-              <motion.div
-                key={hud.nonce}
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.06 }}
-                transition={spring}
-                className="pointer-events-none absolute inset-0 z-30 grid place-items-center"
-              >
-                <div className="flex flex-col items-center gap-3 rounded-[28px] border border-white/[0.20] bg-[rgba(22,22,28,0.55)] max-w-[88vw] px-6 py-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_24px_60px_-16px_rgba(0,0,0,0.8)] backdrop-blur-2xl backdrop-saturate-150 sm:px-9 sm:py-6">
-                  {hud.kind === "seek" && (
-                    <>
-                      {hud.delta < 0 ? (
-                        <RotateCcw size={36} className="text-white/90" />
-                      ) : (
-                        <RotateCw size={36} className="text-white/90" />
-                      )}
-                      <p className="text-[16px] font-semibold tabular-nums text-white sm:text-[19px]">
-                        {hud.delta < 0 ? "−" : "+"}
-                        {Math.abs(hud.delta)} сек
-                      </p>
-                    </>
-                  )}
-                  {hud.kind === "volume" && (
-                    <>
-                      {hud.muted || hud.level <= 0 ? (
-                        <VolumeX size={36} className="text-white/90" />
-                      ) : (
-                        <Volume2 size={36} className="text-white/90" />
-                      )}
-                      <p className="text-[16px] font-semibold tabular-nums text-white sm:text-[19px]">
-                        {hud.muted ? "Без звука" : `${Math.round(hud.level)}%`}
-                      </p>
-                      <div className="h-[5px] w-[168px] overflow-hidden rounded-full bg-white/[0.16]">
-                        <div
-                          className="h-full rounded-full bg-white transition-[width] duration-100"
-                          style={{
-                            width: `${clamp(hud.muted ? 0 : hud.level / 100, 0, 1) * 100}%`,
-                          }}
-                        />
-                      </div>
-                    </>
-                  )}
-                  {hud.kind === "play" && (
-                    <Play size={40} className="fill-current text-white/95" />
-                  )}
-                  {hud.kind === "pause" && (
-                    <>
-                      <Pause size={36} className="fill-current text-white/90" />
-                      <p className="text-[13px] font-medium text-white/70">Пауза</p>
-                    </>
-                  )}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <PlayerHud hud={hud} />
         <div
           ref={dockRef}
           className={cn(

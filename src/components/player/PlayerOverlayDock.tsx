@@ -7,16 +7,13 @@ import {
   PhysicalSize,
 } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
+import { ChevronLeft, Play, SkipForward } from "lucide-react";
 import {
-  ChevronLeft,
-  Pause,
-  Play,
-  RotateCcw,
-  RotateCw,
-  SkipForward,
-  Volume2,
-  VolumeX,
-} from "lucide-react";
+  PlayerHud,
+  tapZoneFromClientX,
+  useTapZones,
+  type PlayerHudData,
+} from "./PlayerHud";
 import {
   EndedBanner,
   EpisodePickerButton,
@@ -66,7 +63,7 @@ interface DockState {
   canPrev?: boolean;
   episodePercents?: Record<string, number>;
   pip?: boolean;
-  seekToast?: string | null;
+  hud?: PlayerHudData | null;
   subStyle?: SubStyle;
   buffered?: number;
 }
@@ -106,6 +103,8 @@ export function PlayerOverlayDock() {
   const pickerCache = useRef(new Map<string, Episode[]>());
   const pickerRequest = useRef(0);
   const lastEpisodeKey = useRef<string>("");
+  const menuOpenRef = useRef(false);
+  menuOpenRef.current = menuOpen;
   const idleTimer = useRef<number | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
 
@@ -297,6 +296,15 @@ export function PlayerOverlayDock() {
     void loadPicker(dock.season, dock.tmdbId);
   }, [dock?.tmdbId, dock?.season, dock?.episode, dock, loadPicker]);
 
+  // YouTube-style surface taps (see PlayerHud.useTapZones): single =
+  // play/pause, double-tap sides = ∓10s seek, double-tap center = fullscreen.
+  const handleDockTap = useTapZones({
+    onSingle: () => act({ type: "toggle" }),
+    onDoubleSide: (side) =>
+      act({ type: "skipdelta", value: side === "left" ? -10 : 10 }),
+    onDoubleCenter: () => act({ type: "fullscreen" }),
+  });
+
   const visible = hover || menuOpen || (dock?.paused ?? false) || dock?.bannerKind === "ended";
 
   // Keyboard shortcuts also live here: clicking dock controls can move
@@ -305,16 +313,37 @@ export function PlayerOverlayDock() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      // Physical codes: RU layout must not break K/M/F/N/P/S/J/L.
+      const code = event.code || event.key;
+      const discrete = [
+        "Space",
+        "KeyK",
+        "KeyM",
+        "KeyF",
+        "KeyN",
+        "KeyP",
+        "KeyS",
+        "Enter",
+        "NumpadEnter",
+        "F11",
+        "Escape",
+      ].includes(code);
+      if (event.repeat && discrete) {
+        if (code === "Space" || code === "KeyK") event.preventDefault();
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable)
       ) {
         return;
       }
       if (
-        event.key === " " &&
+        code === "Space" &&
         target &&
         (target.tagName === "BUTTON" ||
           (target.tagName === "INPUT" &&
@@ -325,46 +354,53 @@ export function PlayerOverlayDock() {
         act({ type: "toggle" });
         return;
       }
-      switch (event.key) {
-        case " ":
-        case "k":
+      switch (code) {
+        case "Space":
+        case "KeyK":
           event.preventDefault();
           act({ type: "toggle" });
           break;
         case "ArrowLeft":
-        case "j":
+        case "KeyJ":
           event.preventDefault();
           act({ type: "skipdelta", value: -10 });
           break;
         case "ArrowRight":
-        case "l":
+        case "KeyL":
           event.preventDefault();
           act({ type: "skipdelta", value: 10 });
           break;
         case "ArrowUp":
           event.preventDefault();
-          act({ type: "volume", value: Math.min(dock?.maxVolume ?? 130, (dock?.volume ?? 0) + 5) });
+          act({ type: "volume", value: Math.min(dock?.maxVolume ?? 130, (dock?.volume ?? 0) + 5), flash: true });
           break;
         case "ArrowDown":
           event.preventDefault();
-          act({ type: "volume", value: Math.max(0, (dock?.volume ?? 0) - 5) });
+          act({ type: "volume", value: Math.max(0, (dock?.volume ?? 0) - 5), flash: true });
           break;
-        case "m":
+        case "KeyM":
           act({ type: "mute" });
           break;
-        case "f":
+        case "KeyF":
+        case "F11":
           act({ type: "fullscreen" });
           break;
-        case "n":
+        case "KeyN":
           act({ type: "next" });
           break;
-        case "s":
+        case "KeyP":
+          act({ type: "prev" });
+          break;
+        case "KeyS":
           act({ type: "skip" });
           break;
         case "Escape":
+          // Open dock menus own Esc and close themselves first.
+          if (menuOpenRef.current) return;
           act({ type: "escape" });
           break;
         case "Enter":
+        case "NumpadEnter":
           if (!target?.closest("button, a, select")) {
             event.preventDefault();
             act({ type: "toggle" });
@@ -422,10 +458,14 @@ export function PlayerOverlayDock() {
         if (el instanceof HTMLElement && !isTextInput) el.blur();
       }}
       onClick={(event) => {
-        if (backgroundClick(event)) act({ type: "toggle" });
-      }}
-      onDoubleClick={(event) => {
-        if (backgroundClick(event)) act({ type: "fullscreen" });
+        if (backgroundClick(event)) {
+          handleDockTap(
+            tapZoneFromClientX(
+              event.clientX,
+              event.currentTarget.getBoundingClientRect(),
+            ),
+          );
+        }
       }}
     >
       {/* Dim the video while a dock menu is open. */}
@@ -439,65 +479,28 @@ export function PlayerOverlayDock() {
       {/* No center loading pill (by design): buffering feedback is the
           spinner on the play button in the controls card only. */}
 
-      {/* Native pause indicator (web has its own big play overlay). */}
-      {dock.paused && dock.ready && !dock.pip && (
-        <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
-          <span className="grid h-16 w-16 place-items-center rounded-full border border-white/25 bg-white/[0.12] text-white shadow-[0_20px_60px_-16px_rgba(0,0,0,0.9)] backdrop-blur-xl">
-            <Play size={24} className="ml-1 fill-current" />
-          </span>
-        </div>
-      )}
-
-      {/* Big center HUD mirror (web engine renders the same card). */}
+      {/* Persistent paused disc — hidden while any transient HUD is on
+          screen (both centered at once overlapped into the garbled
+          Pause+Play glyph from the bug report). */}
       <AnimatePresence>
-        {dock.seekToast && (
+        {dock.paused && dock.ready && !dock.pip && !dock.hud && (
           <motion.div
-            key={dock.seekToast}
-            initial={{ opacity: 0, scale: 0.9 }}
+            key="paused-disc"
+            initial={{ opacity: 0, scale: 0.8 }}
             animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 1.06 }}
-            transition={{ duration: 0.2, ease: "easeOut" }}
-            className="pointer-events-none absolute inset-0 z-20 grid place-items-center"
+            exit={{ opacity: 0, scale: 0.85 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="pointer-events-none absolute inset-0 z-10 grid place-items-center"
           >
-            <div className="flex flex-col items-center gap-3 rounded-[28px] border border-white/[0.20] bg-[rgba(22,22,28,0.55)] max-w-[88vw] px-6 py-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_24px_60px_-16px_rgba(0,0,0,0.8)] backdrop-blur-2xl backdrop-saturate-150 sm:px-9 sm:py-6">
-              {dock.seekToast.startsWith("Громкость") ? (
-                <>
-                  <Volume2 size={36} className="text-white/90" />
-                  <p className="text-[16px] font-semibold tabular-nums text-white sm:text-[19px]">
-                    {dock.seekToast}
-                  </p>
-                </>
-              ) : dock.seekToast === "Без звука" ? (
-                <>
-                  <VolumeX size={36} className="text-white/90" />
-                  <p className="text-[19px] font-semibold text-white">Без звука</p>
-                </>
-              ) : dock.seekToast === "Играет" ? (
-                <Play size={40} className="fill-current text-white/95" />
-              ) : dock.seekToast === "Пауза" ? (
-                <>
-                  <Pause size={36} className="fill-current text-white/90" />
-                  <p className="text-[13px] font-medium text-white/70">Пауза</p>
-                </>
-              ) : dock.seekToast.startsWith("−") ? (
-                <>
-                  <RotateCcw size={36} className="text-white/90" />
-                  <p className="text-[16px] font-semibold tabular-nums text-white sm:text-[19px]">
-                    {dock.seekToast}
-                  </p>
-                </>
-              ) : (
-                <>
-                  <RotateCw size={36} className="text-white/90" />
-                  <p className="text-[16px] font-semibold tabular-nums text-white sm:text-[19px]">
-                    {dock.seekToast}
-                  </p>
-                </>
-              )}
-            </div>
+            <span className="grid h-16 w-16 place-items-center rounded-full border border-white/25 bg-white/[0.12] text-white shadow-[0_20px_60px_-16px_rgba(0,0,0,0.9)] backdrop-blur-xl">
+              <Play size={24} className="ml-1 fill-current" />
+            </span>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Shared Netflix/YouTube-style HUD (structured state from main). */}
+      <PlayerHud hud={dock.hud ?? null} />
 
       {/* Floating skip pill — independent of chrome auto-hide, Netflix
           style: appears only inside a real intro/outro interval. */}

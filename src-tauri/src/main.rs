@@ -126,12 +126,18 @@ fn main() {
                 }
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let state = window.state::<AppState>();
-                let to_tray = state.bool_setting("close_to_tray", true);
-                if to_tray && !state.quitting.load(Ordering::SeqCst) {
-                    api.prevent_close();
-                    player::hide_overlay(window.app_handle());
-                    let _ = window.hide();
+                // Main window ONLY: intercepting the overlay's close used
+                // to prevent_close()+hide it, leaving a zombie registered
+                // window that could never be destroyed (the dock's own
+                // close-on-session-end then silently failed forever).
+                if window.label() == "main" {
+                    let state = window.state::<AppState>();
+                    let to_tray = state.bool_setting("close_to_tray", true);
+                    if to_tray && !state.quitting.load(Ordering::SeqCst) {
+                        api.prevent_close();
+                        player::hide_overlay(window.app_handle());
+                        let _ = window.hide();
+                    }
                 }
             }
         })

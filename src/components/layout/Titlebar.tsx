@@ -10,9 +10,11 @@ import {
   Star,
   X,
 } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, isTauri } from "../../lib/api";
 import type { MediaItem } from "../../lib/types";
 import { cn, paneTransition, spring } from "../../lib/utils";
+import { usePlayerStore } from "../../store/player";
 import { useUIStore } from "../../store/ui";
 import logoUrl from "../../assets/logo.png";
 import { PosterImage } from "../ui/PosterImage";
@@ -32,7 +34,31 @@ export function Titlebar() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      // The player owns the keyboard while open: focusing the search
+      // input hidden behind it would silently kill every player hotkey.
+      if (usePlayerStore.getState().playback) return;
+      // Physical codes so Ctrl+K/Ctrl+F work in the Russian layout too
+      // (event.key would be "л"/"а" there).
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        (event.code === "KeyK" || event.code === "KeyF")
+      ) {
+        event.preventDefault();
+        input.current?.focus();
+        input.current?.select();
+        return;
+      }
+      // "/" quick-focus (YouTube-style), only when not already typing.
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && event.code === "Slash") {
+        const target = event.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
         event.preventDefault();
         input.current?.focus();
         input.current?.select();
@@ -54,8 +80,32 @@ export function Titlebar() {
         if (active) setMaximized(value);
       })
       .catch(() => undefined);
+    // Keep the restore/maximize icon in sync with OS-level changes
+    // (Win+Up, Aero snap, double-click drag) — mount-only state went stale.
+    if (!isTauri()) return () => { active = false; };
+    let unlisten: (() => void) | undefined;
+    let syncTimer: number | null = null;
+    void getCurrentWindow()
+      .onResized(() => {
+        if (syncTimer !== null) window.clearTimeout(syncTimer);
+        syncTimer = window.setTimeout(() => {
+          void api
+            .winIsMaximized()
+            .then((value) => {
+              if (active) setMaximized(value);
+            })
+            .catch(() => undefined);
+        }, 120);
+      })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
+      if (syncTimer !== null) window.clearTimeout(syncTimer);
+      unlisten?.();
     };
   }, []);
 
@@ -116,7 +166,10 @@ export function Titlebar() {
     event.preventDefault();
     const trimmed = query.trim();
     if (!trimmed) return;
-    navigate(`/catalog?q=${encodeURIComponent(trimmed)}`);
+    // Global search spans movies AND series/anime (type=all). The old
+    // bare ?q= defaulted Catalog to type=movie, dropping every series
+    // that the live preview had just shown.
+    navigate(`/catalog?type=all&q=${encodeURIComponent(trimmed)}`);
     input.current?.blur();
   };
 
@@ -297,7 +350,7 @@ export function Titlebar() {
                       onClick={() => {
                         const trimmed = query.trim();
                         if (!trimmed) return;
-                        navigate(`/catalog?q=${encodeURIComponent(trimmed)}`);
+                        navigate(`/catalog?type=all&q=${encodeURIComponent(trimmed)}`);
                         input.current?.blur();
                         setPreviewDismissed(true);
                       }}

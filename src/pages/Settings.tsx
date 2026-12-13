@@ -303,7 +303,12 @@ export function Settings() {
                 className="field flex-1 font-mono text-[11.5px]"
                 spellCheck={false}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter") void save("tmdb_key", tmdbKey.trim());
+                  // Empty Enter used to persist "" and break every TMDB
+                  // request; the button is disabled when empty, so the
+                  // keyboard path must be too (empty = built-in key).
+                  if (event.key === "Enter" && tmdbKey.trim()) {
+                    void save("tmdb_key", tmdbKey.trim());
+                  }
                 }}
               />
               <Button
@@ -687,27 +692,25 @@ export function Settings() {
               </Button>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setJacredUrl("https://jac.red")}
-                className="rounded-full border border-white/[0.09] bg-white/[0.04] px-2.5 py-1 text-[10px] text-white/60 transition hover:text-white"
-              >
-                Публичный узел jac.red (без ключа)
-              </button>
-              <button
-                type="button"
-                onClick={() => setJacredUrl("https://jacred.freebie.tom.ru")}
-                className="rounded-full border border-white/[0.09] bg-white/[0.04] px-2.5 py-1 text-[10px] text-white/60 transition hover:text-white"
-              >
-                Публичный узел freebie (без ключа)
-              </button>
-              <button
-                type="button"
-                onClick={() => setJacredUrl("http://127.0.0.1:9117")}
-                className="rounded-full border border-white/[0.09] bg-white/[0.04] px-2.5 py-1 text-[10px] text-white/60 transition hover:text-white"
-              >
-                Мой локальный :9117
-              </button>
+              {[
+                { url: "https://jac.red", label: "Публичный узел jac.red (без ключа)" },
+                { url: "https://jacred.freebie.tom.ru", label: "Публичный узел freebie (без ключа)" },
+                { url: "http://127.0.0.1:9117", label: "Мой локальный :9117" },
+              ].map((preset) => (
+                <button
+                  key={preset.url}
+                  type="button"
+                  onClick={() => {
+                    // Presets used to only fill the input — navigating
+                    // away silently lost the choice. Persist right away.
+                    setJacredUrl(preset.url);
+                    void save("jacred_url", preset.url);
+                  }}
+                  className="rounded-full border border-white/[0.09] bg-white/[0.04] px-2.5 py-1 text-[10px] text-white/60 transition hover:text-white"
+                >
+                  {preset.label}
+                </button>
+              ))}
             </div>
             <p className="mt-2 text-[10.5px] text-white/28">
               Свой JacRed: Docker ghcr.io/jacred-fdb/jacred (порт 9117), в его конфиге укажите alloha.token — все 25 трекеров появятся одним источником здесь, просмотр — через TorrServer. Публичные узлы могут быть недоступны/лимитированы.

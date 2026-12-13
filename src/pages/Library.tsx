@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Bookmark,
   CheckCircle2,
@@ -33,7 +34,19 @@ export function Library() {
   const version = useLibraryStore((state) => state.version);
   const progressVersion = useLibraryStore((state) => state.progressVersion);
   const bump = useLibraryStore((state) => state.bump);
-  const [tab, setTab] = useState<Tab>("all");
+  // Tab lives in the URL (?tab=) so opening a title and pressing Back
+  // returns to the same tab instead of resetting to "Всё".
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const tab: Tab = tabs.some((item) => item.value === tabParam)
+    ? (tabParam as Tab)
+    : "all";
+  const setTab = (next: Tab) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === "all") nextParams.delete("tab");
+    else nextParams.set("tab", next);
+    setSearchParams(nextParams, { replace: true });
+  };
 
   const libraryAll = useAsync(() => api.libraryList(), [version, progressVersion]);
   const progressAll = useAsync(
@@ -132,12 +145,16 @@ export function Library() {
   const remove = async (entry: LibraryEntry) => {
     if (!isTauri()) return;
     try {
-      // Synthesized (id 0) entries exist only as watch progress — remove
-      // the progress itself instead of a library row that does not exist.
-      if (entry.id === 0) {
-        await api.progressRemove(entry.tmdbId, entry.mediaType);
-      } else {
-        await api.libraryRemove(entry.tmdbId, entry.mediaType);
+      // Remove BOTH the library row and the watch progress. Removing
+      // only the library row left progress behind, and the merged list
+      // immediately re-synthesized the "deleted" title as watching —
+      // the entry appeared to resurrect after its removal toast.
+      const results = await Promise.allSettled([
+        api.libraryRemove(entry.tmdbId, entry.mediaType),
+        api.progressRemove(entry.tmdbId, entry.mediaType),
+      ]);
+      if (results.every((result) => result.status === "rejected")) {
+        throw new Error("Не удалось удалить запись");
       }
       bump();
       toast("Удалено из библиотеки", "info", entry.title);
@@ -245,7 +262,7 @@ export function Library() {
           />
         )}
 
-        {!libraryAll.error && libraryAll.loading && merged.length === 0 && (
+        {!libraryAll.error && (libraryAll.loading || progressAll.loading) && merged.length === 0 && (
           <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
             {Array.from({ length: 12 }).map((_, index) => (
               <PosterSkeleton key={index} />
@@ -272,7 +289,7 @@ export function Library() {
           </div>
         )}
 
-        {!libraryAll.error && !libraryAll.loading && visible.length === 0 && (
+        {!libraryAll.error && !libraryAll.loading && !progressAll.loading && visible.length === 0 && (
           <EmptyState
             className="mx-auto max-w-xl"
             icon={tab === "favorites" ? Heart : Bookmark}

@@ -24,7 +24,10 @@ export function Home() {
   const { entries, isSaved, quickToggle } = useLibraryIndex();
   const [clearing, setClearing] = useState(false);
 
-  const feed = useAsync(() => api.home(), []);
+  // Refetch when the metadata language pill changes (previously the
+  // feed only loaded on mount, so titles stayed in the old language).
+  const metadataLanguage = get("metadata_language", "uk-UA");
+  const feed = useAsync(() => api.home(), [metadataLanguage]);
   const resume = useAsync(() => api.continueWatching(), [progressVersion]);
 
   const openSettings = () => navigate("/settings");
@@ -200,6 +203,52 @@ export function Home() {
   }, [rows, excludeKeys]);
   const displayedRecItems = personalized ? recItems : fallbackItems;
 
+  // "Продолжить просмотр" is purely local (SQLite) — it must stay visible
+  // even when the TMDB feed is down, instead of vanishing behind the
+  // feed error state.
+  const resumeSection =
+    resume.loading && !(resume.data?.length ?? 0) ? (
+      <section className="space-y-4">
+        <div className="flex gap-4 overflow-hidden px-1">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <Skeleton key={index} className="aspect-[16/9] w-[330px] shrink-0 rounded-[22px]" />
+          ))}
+        </div>
+      </section>
+    ) : (resume.data?.length ?? 0) > 0 ? (
+      <section>
+        <div className="mb-4 flex items-end justify-between gap-4 px-1">
+          <div>
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-sky2-300/70">
+              Продолжить
+            </p>
+            <div className="flex items-center gap-3">
+              <h2 className="text-[19px] font-semibold tracking-[-0.03em] text-white/95">
+                Продолжить просмотр
+              </h2>
+              <span className="rounded-full border border-white/[0.06] bg-white/[0.035] px-2 py-0.5 text-[10px] text-white/30">
+                {resume.data?.length}
+              </span>
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void clearHistory()}
+            disabled={clearing}
+          >
+            <Trash2 size={12} />
+            Очистить
+          </Button>
+        </div>
+        <div className="row-mask no-scrollbar flex gap-4 overflow-x-auto px-1 pb-4 pt-1">
+          {resume.data?.map((entry, index) => (
+            <ContinueCard key={`${entry.mediaType}-${entry.tmdbId}`} entry={entry} index={index} />
+          ))}
+        </div>
+      </section>
+    ) : null;
+
   return (
     <div className="mx-auto w-full max-w-[1640px] px-7 pb-20 pt-6">
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4 px-1">
@@ -229,8 +278,10 @@ export function Home() {
                   key={option.value}
                   type="button"
                   onClick={() => {
+                    // Only the metadata language changes here. Writing
+                    // audio_language="auto" on every pill click silently
+                    // wiped the user's explicit dub preference in Settings.
                     void update("metadata_language", option.value).catch(() => undefined);
-                    void update("audio_language", "auto").catch(() => undefined);
                   }}
                   className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-all duration-300 ${
                     active
@@ -259,17 +310,20 @@ export function Home() {
       )}
 
       {!feed.loading && feed.error && (
-        <ErrorState
-          title="TMDB недоступен"
-          message={feed.error}
-          onRetry={feed.reload}
-          action={
-            <Button size="sm" variant="soft" onClick={openSettings}>
-              <Settings2 size={12} />
-              Настройки
-            </Button>
-          }
-        />
+        <div className="space-y-9">
+          <ErrorState
+            title="TMDB недоступен"
+            message={feed.error}
+            onRetry={feed.reload}
+            action={
+              <Button size="sm" variant="soft" onClick={openSettings}>
+                <Settings2 size={12} />
+                Настройки
+              </Button>
+            }
+          />
+          {resumeSection}
+        </div>
       )}
 
       {!feed.loading && !feed.error && rows && (
@@ -286,47 +340,7 @@ export function Home() {
             </div>
           )}
 
-          {(resume.data?.length ?? 0) > 0 && (
-            <section>
-              <div className="mb-4 flex items-end justify-between gap-4 px-1">
-                <div>
-                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-sky2-300/70">
-                    Продолжить
-                  </p>
-                  <div className="flex items-center gap-3">
-                    <h2 className="text-[19px] font-semibold tracking-[-0.03em] text-white/95">
-                      Продолжить просмотр
-                    </h2>
-                    <span className="rounded-full border border-white/[0.06] bg-white/[0.035] px-2 py-0.5 text-[10px] text-white/30">
-                      {resume.data?.length}
-                    </span>
-                  </div>
-                </div>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void clearHistory()}
-                  disabled={clearing}
-                >
-                  <Trash2 size={12} />
-                  Очистить
-                </Button>
-              </div>
-              <div className="row-mask no-scrollbar flex gap-4 overflow-x-auto px-1 pb-4 pt-1">
-                {resume.data?.map((entry, index) => (
-                  <ContinueCard key={`${entry.mediaType}-${entry.tmdbId}`} entry={entry} index={index} />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {resume.loading && (
-            <div className="flex gap-4 overflow-hidden px-1">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <Skeleton key={index} className="aspect-[16/9] w-[330px] shrink-0 rounded-[22px]" />
-              ))}
-            </div>
-          )}
+          {resumeSection}
 
           {recLoading && !personalized ? (
             <RowSkeleton />
@@ -370,11 +384,12 @@ export function Home() {
             actionHref="/catalog?type=movie"
           />
 
+          {/* "Новинки" is mixed trending (movie+tv) — no honest single
+              catalog target, so no "Все" arrow (was movies-only). */}
           <MediaRow
             title="Новинки"
             eyebrow="Свежее"
             items={rows.fresh}
-            actionHref="/catalog?type=movie"
           />
 
           <MediaRow

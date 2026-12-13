@@ -28,6 +28,9 @@ fn err(error: impl std::fmt::Display) -> String {
 
 #[tauri::command]
 pub fn win_minimize(window: tauri::WebviewWindow) -> CmdResult<()> {
+    // Hide the player dock synchronously first: without this it floats
+    // over other applications until the delayed focus-loss check runs.
+    crate::player::hide_overlay(window.app_handle());
     window.minimize().map_err(err)
 }
 
@@ -170,9 +173,13 @@ pub async fn tmdb_test(
     let key = key
         .filter(|key| !key.trim().is_empty())
         .unwrap_or_else(|| state.setting("tmdb_key"));
-    if key.trim().is_empty() {
-        return Err("Ключ TMDB пуст".into());
-    }
+    // Empty stored key means "use the built-in project key" everywhere
+    // else in the app — the test must exercise that same key, not error.
+    let key = if key.trim().is_empty() {
+        crate::state::DEFAULT_TMDB_KEY.to_string()
+    } else {
+        key
+    };
     crate::api::tmdb::test_key(state.http_client(), key.trim())
         .await
         .map_err(err)
@@ -1021,9 +1028,14 @@ pub async fn update_download(state: State<'_, AppState>, url: String) -> CmdResu
 pub fn update_apply(pending: String) -> CmdResult<()> {
     let exe = std::env::current_exe().map_err(err)?;
     let pid = std::process::id();
+    // Bounded wait: if the expected quit never happens (user cancelled,
+    // process wedged), the waiter must give up instead of polling — and
+    // potentially swapping/relaunching — forever.
     let script = r#"
 $pidToWait = [int]$env:XANAX_PID
-while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }
+$deadline = (Get-Date).AddMinutes(5)
+while ((Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 250 }
+if (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { exit 0 }
 Copy-Item -LiteralPath $env:XANAX_PENDING -Destination $env:XANAX_EXE -Force
 Start-Process -FilePath $env:XANAX_EXE
 "#;
@@ -1122,7 +1134,14 @@ async fn probe_http(
 #[tauri::command]
 pub async fn health_check(state: State<'_, AppState>) -> CmdResult<Vec<HealthItem>> {
     let client = state.http_client();
-    let tmdb_key = state.setting("tmdb_key");
+    let tmdb_key = {
+        let stored = state.setting("tmdb_key");
+        if stored.trim().is_empty() {
+            crate::state::DEFAULT_TMDB_KEY.to_string()
+        } else {
+            stored
+        }
+    };
     let (tmdb_url, tmdb_bearer) = if tmdb_key.starts_with("eyJ") {
         ("https://api.themoviedb.org/3/configuration".to_string(), Some(tmdb_key.clone()))
     } else if tmdb_key.is_empty() {

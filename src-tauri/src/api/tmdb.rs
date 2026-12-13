@@ -29,6 +29,10 @@ pub struct MediaItem {
     pub rating: f64,
     pub is_anime: bool,
     pub popularity: f64,
+    /// TMDB genre ids (kept for client-side search filtering; movie and
+    /// TV id spaces differ for a few genres, e.g. Sci-Fi 878 vs 10765).
+    #[serde(default)]
+    pub genre_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -152,9 +156,17 @@ fn default_media() -> String {
 
 impl TmdbClient {
     pub fn new(http: Client, settings: &HashMap<String, String>) -> Self {
+        // An explicitly stored EMPTY key (Settings saved "") must fall
+        // back to the built-in project key, as the UI hint promises —
+        // previously every TMDB request hard-errored "ключ не задан".
+        let stored_key = crate::state::setting_of(settings, "tmdb_key").trim().to_string();
         Self {
             http,
-            key: crate::state::setting_of(settings, "tmdb_key").trim().to_string(),
+            key: if stored_key.is_empty() {
+                crate::state::DEFAULT_TMDB_KEY.to_string()
+            } else {
+                stored_key
+            },
             language: crate::state::setting_of(settings, "metadata_language"),
         }
     }
@@ -282,25 +294,95 @@ impl TmdbClient {
 
     pub async fn search(&self, query: &DiscoveryQuery) -> Result<PageResult> {
         let page = query.page.unwrap_or(1).max(1);
-        let value = self
-            .get(
+        let kind = query.media_type.as_str();
+        let text = query.query.clone().unwrap_or_default();
+        let genre = query
+            .genre
+            .as_deref()
+            .filter(|g| !g.is_empty())
+            .and_then(|g| g.parse::<i64>().ok())
+            .filter(|g| *g > 0);
+        let year = query.year.as_deref().filter(|y| !y.is_empty());
+        let min_rating = query.min_rating.filter(|v| *v > 0.0);
+        let sort = query.sort.as_deref().filter(|s| !s.is_empty());
+        let has_filters =
+            genre.is_some() || year.is_some() || min_rating.is_some() || sort.is_some();
+        let kind_filter = matches!(kind, "movie" | "tv" | "anime");
+
+        // Fast path: global search (type=all) without filters keeps
+        // TMDB's own pagination/totals untouched (one request).
+        if !kind_filter && !has_filters {
+            let value = self
+                .get(
+                    "/search/multi",
+                    &[
+                        ("query", text),
+                        ("page", page.to_string()),
+                        ("include_adult", "false".to_string()),
+                    ],
+                )
+                .await?;
+            return Ok(PageResult {
+                items: items_from(&value),
+                page: value.get("page").and_then(Value::as_u64).unwrap_or(1) as u32,
+                total_pages: value
+                    .get("total_pages")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as u32,
+                total_results: value
+                    .get("total_results")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0) as u32,
+            });
+        }
+
+        // Filtered path: /search/multi supports none of genre/sort/year/
+        // rating and its totals ignore client-side retention, which used
+        // to yield sparse pages and phantom empty pages. Scan up to 5
+        // TMDB pages (parallel), filter+sort locally, then paginate with
+        // CORRECT totals over the filtered pool.
+        let mut futures = Vec::new();
+        for p in 1..=5u32 {
+            let client = self.clone();
+            let text = text.clone();
+            futures.push(async move {
+                client
+                    .get(
+                        "/search/multi",
+                        &[
+                            ("query", text),
+                            ("page", p.to_string()),
+                            ("include_adult", "false".to_string()),
+                        ],
+                    )
+                    .await
+            });
+        }
+        let pages = futures::future::join_all(futures).await;
+        let mut items: Vec<MediaItem> = Vec::new();
+        for result in pages {
+            if let Ok(value) = result {
+                items.extend(items_from(&value));
+            }
+        }
+        if items.is_empty() {
+            // Surface a real network/API error instead of fake "no results".
+            self.get(
                 "/search/multi",
                 &[
-                    ("query", query.query.clone().unwrap_or_default()),
-                    ("page", page.to_string()),
+                    ("query", text),
+                    ("page", "1".to_string()),
                     ("include_adult", "false".to_string()),
                 ],
             )
             .await?;
+        }
 
-        let mut items: Vec<MediaItem> = value
-            .get("results")
-            .and_then(Value::as_array)
-            .map(|array| array.iter().filter_map(media_from).collect())
-            .unwrap_or_default();
+        // Dedupe across pages while preserving relevance order.
+        let mut seen = std::collections::HashSet::new();
+        items.retain(|item| seen.insert((item.media_type.clone(), item.id)));
 
-        let kind = query.media_type.as_str();
-        if kind == "movie" || kind == "tv" || kind == "anime" {
+        if kind_filter {
             items.retain(|item| {
                 if kind == "anime" {
                     item.is_anime
@@ -309,24 +391,49 @@ impl TmdbClient {
                 }
             });
         }
-        if let Some(year) = query.year.as_deref().filter(|y| !y.is_empty()) {
+        if let Some(genre_id) = genre {
+            items.retain(|item| item.genre_ids.contains(&genre_id));
+        }
+        if let Some(year) = year {
             items.retain(|item| item.year.as_deref() == Some(year));
         }
-        if let Some(min) = query.min_rating {
+        if let Some(min) = min_rating {
             items.retain(|item| item.rating >= min);
         }
+        match sort {
+            Some("vote_average.desc") => {
+                items.sort_by(|a, b| b.rating.partial_cmp(&a.rating).unwrap_or(std::cmp::Ordering::Equal))
+            }
+            Some("primary_release_date.desc") | Some("first_air_date.desc") => {
+                items.sort_by(|a, b| {
+                    b.year
+                        .cmp(&a.year)
+                        .then_with(|| b.rating.partial_cmp(&a.rating).unwrap_or(std::cmp::Ordering::Equal))
+                })
+            }
+            Some("popularity.desc") => {
+                items.sort_by(|a, b| b.popularity.partial_cmp(&a.popularity).unwrap_or(std::cmp::Ordering::Equal))
+            }
+            // revenue.desc has no local equivalent on search results.
+            _ => {}
+        }
+
+        const PAGE_SIZE: usize = 20;
+        let total_results = items.len() as u32;
+        let total_pages = if total_results == 0 {
+            0
+        } else {
+            total_results.div_ceil(PAGE_SIZE as u32)
+        };
+        let start = ((page - 1) as usize).saturating_mul(PAGE_SIZE);
+        let page_items: Vec<MediaItem> =
+            items.into_iter().skip(start).take(PAGE_SIZE).collect();
 
         Ok(PageResult {
-            items,
-            page: value.get("page").and_then(Value::as_u64).unwrap_or(1) as u32,
-            total_pages: value
-                .get("total_pages")
-                .and_then(Value::as_u64)
-                .unwrap_or(0) as u32,
-            total_results: value
-                .get("total_results")
-                .and_then(Value::as_u64)
-                .unwrap_or(0) as u32,
+            items: page_items,
+            page,
+            total_pages,
+            total_results,
         })
     }
 
@@ -342,6 +449,50 @@ impl TmdbClient {
 
         let page = query.page.unwrap_or(1).max(1);
         let kind = query.media_type.as_str();
+
+        // Global mixed listing (Catalog type=all without a query, e.g.
+        // after clearing a search): trending across movie+tv. Filters
+        // are applied locally to the fetched page with honest totals.
+        if kind == "all" {
+            let value = self
+                .get("/trending/all/week", &[("page", page.to_string())])
+                .await?;
+            let mut items = items_from(&value);
+            let genre = query
+                .genre
+                .as_deref()
+                .filter(|g| !g.is_empty())
+                .and_then(|g| g.parse::<i64>().ok())
+                .filter(|g| *g > 0);
+            let year = query.year.as_deref().filter(|y| !y.is_empty());
+            let min_rating = query.min_rating.filter(|v| *v > 0.0);
+            let filtered = genre.is_some() || year.is_some() || min_rating.is_some();
+            if let Some(genre_id) = genre {
+                items.retain(|item| item.genre_ids.contains(&genre_id));
+            }
+            if let Some(year) = year {
+                items.retain(|item| item.year.as_deref() == Some(year));
+            }
+            if let Some(min) = min_rating {
+                items.retain(|item| item.rating >= min);
+            }
+            let (total_results, total_pages) = if filtered {
+                let total = items.len() as u32;
+                (total, if total == 0 { 0 } else { 1 })
+            } else {
+                (
+                    value.get("total_results").and_then(Value::as_u64).unwrap_or(0) as u32,
+                    value.get("total_pages").and_then(Value::as_u64).unwrap_or(0) as u32,
+                )
+            };
+            return Ok(PageResult {
+                items,
+                page,
+                total_pages,
+                total_results,
+            });
+        }
+
         let (endpoint, default_sort) = if kind == "tv" || kind == "anime" {
             ("/discover/tv", "popularity.desc")
         } else {
@@ -356,7 +507,12 @@ impl TmdbClient {
         ];
 
         if kind == "anime" {
-            params.push(("with_genres", "16".to_string()));
+            // Anime = Animation (16) + JP; a chosen catalog genre ANDs
+            // with it (TMDB comma = AND) instead of being ignored.
+            match query.genre.as_deref().filter(|g| !g.is_empty() && *g != "16") {
+                Some(genre) => params.push(("with_genres", format!("{genre},16"))),
+                None => params.push(("with_genres", "16".to_string())),
+            }
             params.push(("with_origin_country", "JP".to_string()));
         } else if let Some(genre) = query.genre.as_deref().filter(|g| !g.is_empty()) {
             params.push(("with_genres", genre.to_string()));
@@ -799,6 +955,7 @@ pub fn media_from(value: &Value) -> Option<MediaItem> {
             .get("popularity")
             .and_then(Value::as_f64)
             .unwrap_or(0.0),
+        genre_ids,
     })
 }
 

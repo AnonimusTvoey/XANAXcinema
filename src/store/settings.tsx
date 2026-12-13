@@ -80,9 +80,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       await api.settingsSet(key, value);
     } catch (error) {
       console.error(error);
+      // Roll back the optimistic value from the DB truth — previously a
+      // failed save kept showing the new value for the whole session
+      // while the persisted setting stayed unchanged (lost on restart).
+      void refresh();
       throw error;
     }
-  }, []);
+  }, [refresh]);
 
   const updateMany = useCallback(async (values: Record<string, string>) => {
     setSettings((previous) => ({ ...previous, ...values }));
@@ -91,9 +95,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       await api.settingsSetMany(values);
     } catch (error) {
       console.error(error);
+      void refresh();
       throw error;
     }
-  }, []);
+  }, [refresh]);
 
   const value = useMemo<SettingsContextValue>(
     () => ({

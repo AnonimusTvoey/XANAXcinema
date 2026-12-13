@@ -48,7 +48,10 @@ const years = [
 
 export function Catalog() {
   const [params, setParams] = useSearchParams();
-  const type = (params.get("type") ?? "movie") as "movie" | "tv" | "anime";
+  const rawType = params.get("type");
+  // "all" = global search across movies, series and anime (Titlebar).
+  const type: "movie" | "tv" | "anime" | "all" =
+    rawType === "tv" || rawType === "anime" || rawType === "all" ? rawType : "movie";
   const query = params.get("q") ?? "";
   const genre = params.get("genre") ?? "";
   const year = params.get("year") ?? "";
@@ -67,8 +70,19 @@ export function Catalog() {
     setParams(next, { replace: true });
   };
 
+  // For global search merge movie+TV genre lists (ids overlap except
+  // e.g. Sci-Fi — 878 movie vs 10765 TV — so both scopes stay filterable).
   const genres = useAsync(
-    () => api.genres(type === "movie" ? "movie" : "tv"),
+    () =>
+      type === "all"
+        ? Promise.all([api.genres("movie"), api.genres("tv")]).then(([movies, tvs]) => {
+            const byId = new Map<number, { id: number; name: string }>();
+            for (const genre of [...movies, ...tvs]) {
+              if (!byId.has(genre.id)) byId.set(genre.id, genre);
+            }
+            return [...byId.values()].sort((a, b) => a.id - b.id);
+          })
+        : api.genres(type === "movie" ? "movie" : "tv"),
     [type],
   );
 
@@ -120,7 +134,9 @@ export function Catalog() {
       ? "Фильмы"
       : type === "tv"
         ? "Сериалы"
-        : "Аниме";
+        : type === "anime"
+          ? "Аниме"
+          : "Все тайтлы";
 
   const visibleItems: MediaItem[] = results.data?.items ?? [];
   const totalPages = results.data?.totalPages ?? 0;

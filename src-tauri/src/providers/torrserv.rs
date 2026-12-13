@@ -121,7 +121,9 @@ static TORR_SERVER_PID: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(No
 
 /// Kill a TorrServer process this app started itself (app exit).
 pub fn kill_started_server() {
-    let pid = TORR_SERVER_PID.lock().ok().and_then(|slot| *slot);
+    // take(), not copy: a stale PID could have been reused by the OS
+    // for an unrelated process tree, which must never be taskkilled.
+    let pid = TORR_SERVER_PID.lock().ok().and_then(|mut slot| slot.take());
     if let Some(pid) = pid {
         let _ = std::process::Command::new("taskkill")
             .args(["/PID", &pid.to_string(), "/F", "/T"])
@@ -278,6 +280,9 @@ pub async fn ensure_server(
     if let Some(dir) = candidate.parent() {
         command.current_dir(dir);
     }
+    // Reap any previous failed spawn first: overwriting its PID slot
+    // used to orphan the earlier child process forever.
+    kill_started_server();
     let child = command
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -292,6 +297,9 @@ pub async fn ensure_server(
             return Ok(());
         }
     }
+    // Unresponsive spawn: kill it now instead of leaving an untracked
+    // orphan holding the port (the retry path above also reaps it).
+    kill_started_server();
     Err(anyhow!(
         "TorrServer запущен, но не отвечает на {base} — проверьте, что порт свободен."
     ))

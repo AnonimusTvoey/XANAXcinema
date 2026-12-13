@@ -12,6 +12,8 @@ export interface MediaItem {
   rating: number;
   isAnime: boolean;
   popularity: number;
+  /** TMDB genre ids (search filtering happens in Rust; optional here). */
+  genreIds?: number[];
 }
 
 export interface HomeFeed {
