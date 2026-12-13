@@ -485,7 +485,7 @@ fn ensure_overlay_window(app: &AppHandle) {
     // an async command): it dispatches creation to the main loop and waits.
     // Calling it on the main thread (sync command / run_on_main_thread
     // closure) deadlocks the main loop.
-    let mut builder = tauri::WebviewWindowBuilder::new(
+    let _ = tauri::WebviewWindowBuilder::new(
         app,
         "player-overlay",
         tauri::WebviewUrl::App("index.html#/player-overlay".into()),
@@ -493,22 +493,15 @@ fn ensure_overlay_window(app: &AppHandle) {
     .title("XANAX Player Controls")
     .transparent(true)
     .decorations(false)
+    .always_on_top(true)
     .skip_taskbar(true)
     .focusable(false)
     .shadow(false)
     .resizable(false)
     .maximizable(false)
     .minimizable(false)
-    .visible(true);
-    // Owned by the main window instead of always-on-top: its z-order
-    // follows the main window, so it never floats above other apps
-    // (browser) intercepting their clicks while the player is behind.
-    if let Ok(hwnd) = hwnd_of_main(app) {
-        builder = builder.parent_raw(windows::Win32::Foundation::HWND(
-            hwnd as *mut std::ffi::c_void,
-        ));
-    }
-    let _ = builder.build();
+    .visible(true)
+    .build();
 }
 
 fn close_overlay_window(app: &AppHandle) {

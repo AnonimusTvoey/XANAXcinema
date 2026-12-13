@@ -94,7 +94,7 @@ pub fn collect_hits(html: &str, base: &str) -> Vec<TorrentHit> {
                     link: url.clone(),
                     size: None,
                     seeders: None,
-                    source: base.clone(),
+                    source: base.to_string(),
                 });
             }
         }

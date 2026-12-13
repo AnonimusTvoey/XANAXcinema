@@ -1,6 +1,7 @@
 pub mod eneyida;
 pub mod kodik;
 pub mod torrserv;
+pub mod torrentsearch;
 pub mod uakino;
 pub mod util;
 pub mod vidsrc;
@@ -175,6 +176,7 @@ impl ProviderRegistry {
                 Arc::new(kodik::Kodik),
                 Arc::new(vidsrc::Vidsrc),
                 Arc::new(torrserv::TorrServerProvider),
+                Arc::new(torrentsearch::TorrentSearchProvider),
             ],
         }
     }

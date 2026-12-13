@@ -792,11 +792,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         const win = getCurrentWindow();
         const sync = async () => {
           try {
-            // Client area (inner rect), NOT outer: the overlay must cover
-            // exactly the webview viewport. Outer rect includes the
-            // undecorated frame/shadow and shifted the dock down/right,
-            // clipping headers and controls off-screen.
-            const [pos, size] = await Promise.all([win.innerPosition(), win.innerSize()]);
+            const [pos, size] = await Promise.all([win.outerPosition(), win.outerSize()]);
             await overlay.setPosition(new PhysicalPosition(pos.x, pos.y));
             await overlay.setSize(new PhysicalSize(size.width, size.height));
           } catch {
@@ -818,11 +814,28 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         if (disposed) return;
         unlisteners.push(await win.onMoved(queueSync));
         unlisteners.push(await win.onResized(queueSync));
-        // NOTE: no focus-based hide here — the overlay is a child of the
-        // main window, so its z-order follows the main window natively
-        // (other apps cover it when active, it covers the video when the
-        // app is front). Hiding on focus events proved flaky and could
-        // leave the controls permanently invisible after startup.
+        // Hide the always-on-top overlay when the user switches to another
+        // app (both windows unfocused), show it again when the main
+        // window is focused. Clicking dock controls focuses the overlay
+        // itself, which must keep it visible.
+        unlisteners.push(
+          await win.onFocusChanged(({ payload: focused }) => {
+            void (async () => {
+              try {
+                if (focused) {
+                  await overlay.show();
+                  return;
+                }
+                await new Promise((resolve) => window.setTimeout(resolve, 120));
+                const overlayFocused = await overlay.isFocused().catch(() => false);
+                const mainFocused = await win.isFocused().catch(() => false);
+                if (!overlayFocused && !mainFocused) await overlay.hide();
+              } catch {
+                /* best-effort */
+              }
+            })();
+          }),
+        );
       } catch {
         /* overlay window may not exist yet */
       }
