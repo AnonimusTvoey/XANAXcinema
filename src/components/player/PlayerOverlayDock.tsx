@@ -3,7 +3,6 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import {
   getAllWindows,
   getCurrentWindow,
-  PhysicalPosition,
   PhysicalSize,
 } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
@@ -133,12 +132,15 @@ export function PlayerOverlayDock() {
 
   const poke = () => {
     setHover(true);
-    // Self-heal: if this window was hidden by a focus change, a poke
-    // (mouse activity detected by the main window / cursor polling)
-    // brings it back on screen immediately.
-    void getCurrentWindow()
-      .show()
-      .catch(() => undefined);
+    // Only re-show when the watchdog actually hid this window. Calling
+    // show() on every mousemove was an IPC per pointer event — visible
+    // as lag/flicker while dragging the window around.
+    if (watchdogHidden.current) {
+      watchdogHidden.current = false;
+      void getCurrentWindow()
+        .show()
+        .catch(() => undefined);
+    }
     if (idleTimer.current) window.clearTimeout(idleTimer.current);
     idleTimer.current = window.setTimeout(() => setHover(false), 2000);
   };
@@ -158,11 +160,10 @@ export function PlayerOverlayDock() {
         const self = getCurrentWindow();
         const syncSelf = async () => {
           try {
-            const [pos, size] = await Promise.all([
-              main.innerPosition(),
-              main.innerSize(),
-            ]);
-            await self.setPosition(new PhysicalPosition(pos.x, pos.y));
+            // Child window: origin is always client (0,0) and the OS
+            // carries it on parent moves — only the size can drift, and
+            // Rust already mirrors it on resize; this is a safety net.
+            const size = await main.innerSize();
             await self.setSize(new PhysicalSize(size.width, size.height));
           } catch {
             /* best-effort */
@@ -175,7 +176,8 @@ export function PlayerOverlayDock() {
           window.setTimeout(() => void syncSelf(), 1800),
         );
         if (disposed) return;
-        unlisteners.push(await main.onMoved(() => void syncSelf()));
+        // Child window follows the parent on moves by itself — only
+        // resizes need re-syncing its size.
         unlisteners.push(await main.onResized(() => void syncSelf()));
       } catch {
         /* best-effort */
@@ -415,7 +417,12 @@ export function PlayerOverlayDock() {
         const el = (event.target as HTMLElement).closest(
           "button, input, select, a, [tabindex]",
         );
-        if (el instanceof HTMLElement) el.blur();
+        // Keep focus in text inputs (subtitle URL field) so they stay
+        // typable; buttons/range sliders blur so Space keeps working.
+        const isTextInput =
+          el instanceof HTMLInputElement &&
+          !["range", "checkbox", "radio"].includes(el.type);
+        if (el instanceof HTMLElement && !isTextInput) el.blur();
       }}
       onClick={(event) => {
         if (backgroundClick(event)) act({ type: "toggle" });
@@ -511,7 +518,11 @@ export function PlayerOverlayDock() {
             type="button"
             onClick={() => act({ type: "close" })}
             className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-white/[0.07] bg-white/[0.03] text-white/55 transition hover:bg-white/[0.08] hover:text-white"
-            title="Закрыть плеер (Esc)"
+            title={
+              dock.pip
+                ? "Вернуться к полному просмотру (Esc)"
+                : "Закрыть плеер (Esc)"
+            }
           >
             <ChevronLeft size={16} />
           </button>
@@ -521,7 +532,7 @@ export function PlayerOverlayDock() {
             </p>
             <p className="truncate text-[10px] text-white/40">{dock.subtitle}</p>
           </div>
-          {effectiveSeasons.length ? (
+          {!dock.pip && effectiveSeasons.length ? (
             <EpisodePickerButton
               seasons={effectiveSeasons}
               currentSeason={dock.season || undefined}
@@ -573,6 +584,9 @@ export function PlayerOverlayDock() {
           compact={dock.pip}
           pipOn={dock.pip}
           onPip={() => act({ type: "pip" })}
+          onClose={dock.pip ? () => act({ type: "closefull" }) : undefined}
+          onSubLoadFile={() => act({ type: "subloadfile" })}
+          onSubLoadUrl={(url) => act({ type: "subloadurl", value: url })}
           subStyle={dock.subStyle}
           onSubStyle={(patch) => act({ type: "substyle", patch })}
           fullscreen={dock.fullscreen}

@@ -116,6 +116,13 @@ interface PlayerControlsProps {
   onPip?: () => void;
   subStyle?: SubStyle;
   onSubStyle?: (patch: Partial<SubStyle>) => void;
+  /** Load custom subtitles from a local .srt/.vtt file (also offered as a
+      pseudo-option in the subtitle select, even with zero embedded tracks). */
+  onSubLoadFile?: () => void;
+  /** Load custom subtitles from a URL (rendered inside the style popover). */
+  onSubLoadUrl?: (url: string) => void;
+  /** PiP only: close the player entirely back to the main app. */
+  onClose?: () => void;
 }
 
 const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -167,6 +174,9 @@ export function PlayerControls({
   onPip,
   subStyle,
   onSubStyle,
+  onSubLoadFile,
+  onSubLoadUrl,
+  onClose,
 }: PlayerControlsProps) {
   const [drag, setDrag] = useState<number | null>(null);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
@@ -293,22 +303,27 @@ export function PlayerControls({
             <RotateCw size={15} />
             <span className="absolute text-[7px] font-bold">10</span>
           </ControlButton>
-          <ControlButton
-            title="Предыдущая серия"
-            onClick={() => onPrev?.()}
-            disabled={!canPrev || !onPrev}
-            className={cn((!canPrev || !onPrev) && "opacity-30")}
-          >
-            <SkipBack size={16} />
-          </ControlButton>
-          <ControlButton
-            title="Следующая серия (N)"
-            onClick={onNext}
-            disabled={!canNext}
-            className={cn(!canNext && "opacity-30")}
-          >
-            <SkipForward size={16} />
-          </ControlButton>
+          {/* PiP is transport-only: episode navigation lives in the full player. */}
+          {!compact && (
+            <>
+              <ControlButton
+                title="Предыдущая серия"
+                onClick={() => onPrev?.()}
+                disabled={!canPrev || !onPrev}
+                className={cn((!canPrev || !onPrev) && "opacity-30")}
+              >
+                <SkipBack size={16} />
+              </ControlButton>
+              <ControlButton
+                title="Следующая серия (N)"
+                onClick={onNext}
+                disabled={!canNext}
+                className={cn(!canNext && "opacity-30")}
+              >
+                <SkipForward size={16} />
+              </ControlButton>
+            </>
+          )}
 
           <div className="mx-1 h-6 w-px bg-white/[0.08]" />
 
@@ -341,18 +356,20 @@ export function PlayerControls({
               </span>
             )}
 
-            <GlassSelect
-              direction="up" onOpenChange={onMenuOpenChange}
-              minimal
-              className="hidden w-[84px] md:block"
-              value={String(speed)}
-              options={speeds.map((item) => ({
-                value: String(item),
-                label: `${item}×`,
-              }))}
-              onChange={(next) => onSpeed(Number(next))}
-              icon={<Gauge size={13} />}
-            />
+            {!compact && (
+              <GlassSelect
+                direction="up" onOpenChange={onMenuOpenChange}
+                minimal
+                className="hidden w-[84px] md:block"
+                value={String(speed)}
+                options={speeds.map((item) => ({
+                  value: String(item),
+                  label: `${item}×`,
+                }))}
+                onChange={(next) => onSpeed(Number(next))}
+                icon={<Gauge size={13} />}
+              />
+            )}
 
             {!compact && (
               <GlassSelect
@@ -370,7 +387,7 @@ export function PlayerControls({
               />
             )}
 
-            {qualityOptions.length > 1 && (
+            {!compact && qualityOptions.length > 1 && (
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
                 minimal
@@ -381,7 +398,7 @@ export function PlayerControls({
               />
             )}
 
-            {audioOptions.length > 0 && (
+            {!compact && audioOptions.length > 0 && (
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
                 minimal
@@ -393,7 +410,7 @@ export function PlayerControls({
               />
             )}
 
-            {voiceOptions && voiceOptions.length > 1 && onVoice && (
+            {!compact && voiceOptions && voiceOptions.length > 1 && onVoice && (
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
                 minimal
@@ -405,26 +422,46 @@ export function PlayerControls({
               />
             )}
 
-            <GlassSelect
-              direction="up" onOpenChange={onMenuOpenChange}
-              minimal
-              className="w-[104px]"
-              value={subValue}
-              options={
-                subOptions.length > 0
-                  ? subOptions
-                  : [{ value: "0", label: "Субтитры" }]
-              }
-              onChange={onSub}
-              icon={<Subtitles size={13} />}
-              disabled={subOptions.length === 0}
-            />
+            {/* Subtitles are always reachable: embedded/external tracks when
+                the stream has them, custom file/URL loading when it does not. */}
+            {!compact && (
+              <GlassSelect
+                direction="up" onOpenChange={onMenuOpenChange}
+                minimal
+                className="w-[104px]"
+                value={subValue}
+                options={[
+                  ...(subOptions.length > 0
+                    ? subOptions
+                    : [{ value: "0", label: "Выкл" }]),
+                  ...(onSubLoadFile
+                    ? [
+                        {
+                          value: "__sub_file__",
+                          label: "Свои субтитры — файл…",
+                        },
+                      ]
+                    : []),
+                ]}
+                onChange={(next) => {
+                  if (next === "__sub_file__") {
+                    onSubLoadFile?.();
+                    return;
+                  }
+                  onSub(next);
+                }}
+                icon={<Subtitles size={13} />}
+                disabled={subOptions.length === 0 && !onSubLoadFile}
+              />
+            )}
 
-            {subStyle && onSubStyle && (
+            {!compact && subStyle && onSubStyle && (
               <SubStyleButton
                 value={subStyle}
                 onChange={onSubStyle}
                 onMenuOpenChange={onMenuOpenChange}
+                onSubLoadFile={onSubLoadFile}
+                onSubLoadUrl={onSubLoadUrl}
               />
             )}
 
@@ -447,12 +484,28 @@ export function PlayerControls({
             </button>
             )}
 
+            {compact && onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                title="Закрыть мини-плеер и вернуться в приложение"
+                aria-label="Закрыть мини-плеер"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-white/55 transition hover:bg-white/[0.07] hover:text-white active:scale-95"
+              >
+                <X size={15} />
+              </button>
+            )}
+
             {onPip && (
               <button
                 type="button"
                 onClick={onPip}
-                title={pipOn ? "Выйти из мини-плеера" : "Мини-плеер (картинка в картинке)"}
-                aria-label={pipOn ? "Выйти из мини-плеера" : "Мини-плеер"}
+                title={
+                  pipOn
+                    ? "Вернуться к полному просмотру"
+                    : "Мини-плеер (картинка в картинке)"
+                }
+                aria-label={pipOn ? "Вернуться к полному просмотру" : "Мини-плеер"}
                 className={cn(
                   "grid h-8 w-8 shrink-0 place-items-center rounded-xl transition hover:bg-white/[0.07] hover:text-white active:scale-95",
                   pipOn ? "bg-white/[0.12] text-white" : "text-white/55",
@@ -462,15 +515,17 @@ export function PlayerControls({
               </button>
             )}
 
-            <Button
-              size="iconSm"
-              variant="ghost"
-              className="h-9 w-9 rounded-xl"
-              onClick={onFullscreen}
-              title="Полный экран (F)"
-            >
-              {fullscreen ? <Minimize size={15} /> : <Maximize size={15} />}
-            </Button>
+            {!compact && (
+              <Button
+                size="iconSm"
+                variant="ghost"
+                className="h-9 w-9 rounded-xl"
+                onClick={onFullscreen}
+                title="Полный экран (F)"
+              >
+                {fullscreen ? <Minimize size={15} /> : <Maximize size={15} />}
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -485,17 +540,23 @@ const SUB_SIZE_OPTIONS: { value: SubStyle["size"]; label: string }[] = [
   { value: "xl", label: "Огромный" },
 ];
 
-/** Subtitle appearance popover: size, colour, backdrop and sync delay. */
+/** Subtitle appearance popover: size, colour, backdrop, sync delay and
+    loading custom subtitle files/URLs for streams without built-in tracks. */
 function SubStyleButton({
   value,
   onChange,
   onMenuOpenChange,
+  onSubLoadFile,
+  onSubLoadUrl,
 }: {
   value: SubStyle;
   onChange: (patch: Partial<SubStyle>) => void;
   onMenuOpenChange?: (open: boolean) => void;
+  onSubLoadFile?: () => void;
+  onSubLoadUrl?: (url: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [subUrl, setSubUrl] = useState("");
   const wrapper = useRef<HTMLDivElement>(null);
   const notifyRef = useRef(onMenuOpenChange);
   notifyRef.current = onMenuOpenChange;
@@ -644,6 +705,57 @@ function SubStyleButton({
                 <Plus size={13} />
               </button>
             </div>
+
+            {(onSubLoadFile || onSubLoadUrl) && (
+              <>
+                <p className="mb-2 mt-3.5 text-[9.5px] font-semibold uppercase tracking-[0.18em] text-white/40">
+                  Свои субтитры
+                </p>
+                {onSubLoadFile && (
+                  <button
+                    type="button"
+                    onClick={() => onSubLoadFile()}
+                    className="w-full rounded-full border border-white/[0.10] bg-white/[0.06] px-3 py-2 text-[11px] font-medium text-white/75 transition hover:bg-white/[0.11] hover:text-white active:scale-[0.98]"
+                  >
+                    Выбрать файл .srt / .vtt / .ass
+                  </button>
+                )}
+                {onSubLoadUrl && (
+                  <div className="mt-1.5 flex gap-1.5">
+                    <input
+                      value={subUrl}
+                      onChange={(event) => setSubUrl(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && subUrl.trim()) {
+                          onSubLoadUrl(subUrl.trim());
+                          setSubUrl("");
+                          setOpen(false);
+                        }
+                      }}
+                      placeholder="https://…/subs.srt"
+                      spellCheck={false}
+                      className="min-w-0 flex-1 rounded-full border border-white/[0.12] bg-white/[0.06] px-3 py-1.5 text-[11px] text-white/85 outline-none placeholder:text-white/30"
+                    />
+                    <button
+                      type="button"
+                      disabled={!subUrl.trim()}
+                      onClick={() => {
+                        onSubLoadUrl(subUrl.trim());
+                        setSubUrl("");
+                        setOpen(false);
+                      }}
+                      className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[11px] font-semibold text-ink-950 transition active:scale-95 disabled:opacity-40"
+                    >
+                      Загрузить
+                    </button>
+                  </div>
+                )}
+                <p className="mt-1.5 text-[10px] leading-relaxed text-white/35">
+                  Для потоков без встроенных субтитров. Новая дорожка
+                  выберется автоматически.
+                </p>
+              </>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

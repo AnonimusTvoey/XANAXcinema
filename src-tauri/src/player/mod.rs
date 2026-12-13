@@ -10,11 +10,12 @@ use libloading::Library;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
-use windows_sys::Win32::Foundation::{GetLastError, HWND};
+use windows_sys::Win32::Foundation::{GetLastError, HWND, RECT};
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, SetWindowPos, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_SHOWWINDOW, WS_CHILD, WS_CLIPSIBLINGS, WS_CLIPCHILDREN, WS_VISIBLE,
+    CreateWindowExW, DestroyWindow, GetClientRect, IsWindowVisible, SetWindowPos, ShowWindow,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WS_CHILD, WS_CLIPSIBLINGS,
+    WS_CLIPCHILDREN, WS_VISIBLE,
 };
 
 use crate::state::setting_of;
@@ -404,11 +405,30 @@ fn hwnd_of_main(app: &AppHandle) -> Result<HWND> {
     }
 }
 
+static MAIN_THREAD_ID: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
+
+/// Record the OS main thread (called once from `main()`), so `on_main`
+/// can run work inline instead of asking the event loop to wake itself
+/// up from the very thread that is blocked waiting for it — sync Tauri
+/// commands execute on the main thread, and queueing from there used to
+/// stall for the full timeout, landing every surface/dock move seconds
+/// late (the "pieces chasing each other" desync).
+pub fn mark_main_thread() {
+    let _ = MAIN_THREAD_ID.set(std::thread::current().id());
+}
+
+fn on_main_thread() -> bool {
+    MAIN_THREAD_ID.get() == Some(&std::thread::current().id())
+}
+
 fn on_main<T, F>(app: &AppHandle, work: F) -> Result<T>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T> + Send + 'static,
 {
+    if on_main_thread() {
+        return work();
+    }
     let (tx, rx) = mpsc::channel();
     app.run_on_main_thread(move || {
         let _ = tx.send(work());
@@ -490,19 +510,78 @@ fn apply_rounding(app: &AppHandle) {
     }
 }
 
-/// Transparent always-on-top window hosting the player dock above the
-/// native mpv surface (the webview itself sits below the mpv child HWND,
-/// so an in-page overlay over the video would be invisible).
+fn overlay_hwnd(app: &AppHandle) -> Option<HWND> {
+    let window = app.get_webview_window("player-overlay")?;
+    let handle = window.window_handle().ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::Win32(win32) => Some(win32.hwnd.get() as HWND),
+        _ => None,
+    }
+}
+
+/// Size/raise the dock child window to exactly the main window's client
+/// rect. Must run on the main thread (window events and `on_main`
+/// closures both qualify). Direct Win32 calls keep this synchronous —
+/// no IPC round-trip, so the dock cannot lag behind during resizes.
+/// Moves need nothing: as a WS_CHILD window it is carried by the parent.
+pub fn sync_overlay_to_client(app: &AppHandle) {
+    let Some(hwnd) = overlay_hwnd(app) else {
+        return;
+    };
+    unsafe {
+        if IsWindowVisible(hwnd) == 0 {
+            return;
+        }
+        let parent = match hwnd_of_main(app) {
+            Ok(parent) => parent,
+            Err(_) => return,
+        };
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetClientRect(parent, &mut rect) == 0 {
+            return;
+        }
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        if width <= 0 || height <= 0 {
+            return;
+        }
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(), // HWND_TOP: stay above the mpv surface sibling
+            0,
+            0,
+            width,
+            height,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+    }
+}
+
+/// Transparent child window hosting the player dock above the native mpv
+/// surface (the webview itself sits below the mpv child HWND, so an
+/// in-page overlay over the video would be invisible). As a child of the
+/// main window it moves and z-orders together with it — dragging the
+/// window can never leave the dock behind.
 fn ensure_overlay_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("player-overlay") {
         let _ = window.show();
+        let app2 = app.clone();
+        let _ = on_main(app, move || {
+            sync_overlay_to_client(&app2);
+            Ok(())
+        });
         return;
     }
     // NOTE: build() must be called from a non-main thread (player_init is
     // an async command): it dispatches creation to the main loop and waits.
     // Calling it on the main thread (sync command / run_on_main_thread
     // closure) deadlocks the main loop.
-    let _ = tauri::WebviewWindowBuilder::new(
+    let mut builder = tauri::WebviewWindowBuilder::new(
         app,
         "player-overlay",
         tauri::WebviewUrl::App("index.html#/player-overlay".into()),
@@ -510,19 +589,39 @@ fn ensure_overlay_window(app: &AppHandle) {
     .title("XANAX Player Controls")
     .transparent(true)
     .decorations(false)
-    .always_on_top(true)
     .skip_taskbar(true)
     .focusable(false)
     .shadow(false)
     .resizable(false)
     .maximizable(false)
     .minimizable(false)
-    .visible(true)
-    .build();
+    .visible(true);
+    // Child of the main window: it moves/resizes WITH the parent
+    // natively (no sync lag while dragging), inherits the parent's
+    // z-order vs other apps, and is positioned in client coordinates.
+    if let Ok(hwnd) = hwnd_of_main(app) {
+        builder = builder.parent_raw(windows::Win32::Foundation::HWND(
+            hwnd as *mut std::ffi::c_void,
+        ));
+    }
+    if builder.build().is_ok() {
+        let app2 = app.clone();
+        let _ = on_main(app, move || {
+            sync_overlay_to_client(&app2);
+            Ok(())
+        });
+    }
 }
 
 fn close_overlay_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("player-overlay") {
+    let Some(window) = app.get_webview_window("player-overlay") else {
+        return;
+    };
+    // Destroy (not close): no CloseRequested interception, no lingering
+    // over the main UI after the player exits. Hide first so the dock
+    // disappears in the same frame the surface is torn down.
+    let _ = window.hide();
+    if window.destroy().is_err() {
         let _ = window.close();
     }
 }
@@ -535,12 +634,25 @@ impl MpvState {
     pub fn destroy(&self, app: &AppHandle) {
         let instance = self.inner.lock().ok().and_then(|mut guard| guard.take());
         if let Some(instance) = instance {
+            let hwnd = instance.hwnd;
+            // Hide first, tear down second: the video surface and the dock
+            // vanish from the main UI in the same frame as the exit,
+            // even while the mpv thread below is still stopping.
+            let app2 = app.clone();
+            let _ = on_main(app, move || {
+                unsafe {
+                    ShowWindow(hwnd as HWND, SW_HIDE);
+                    if let Some(overlay) = overlay_hwnd(&app2) {
+                        ShowWindow(overlay, SW_HIDE);
+                    }
+                }
+                Ok(())
+            });
             instance.alive.store(false, Ordering::SeqCst);
             let _ = instance.thread.join();
             unsafe {
                 (instance.fns.terminate_destroy)(instance.handle);
             }
-            let hwnd = instance.hwnd;
             let _ = on_main(app, move || {
                 unsafe {
                     DestroyWindow(hwnd as HWND);
@@ -763,6 +875,7 @@ impl MpvState {
         let y = (bounds.y * scale).round() as i32;
         let width = (bounds.width * scale).round().max(0.0) as i32;
         let height = (bounds.height * scale).round().max(0.0) as i32;
+        let app2 = app.clone();
         on_main(app, move || {
             unsafe {
                 // No SWP_NOZORDER: every bounds push re-raises the surface
@@ -776,6 +889,11 @@ impl MpvState {
                     height,
                     SWP_NOACTIVATE | SWP_SHOWWINDOW,
                 );
+                // Keep the dock child window above the mpv surface and
+                // exactly covering the client area (both are siblings
+                // under the main window; bounds pushes would otherwise
+                // bury the dock under the video or leave it mis-sized).
+                sync_overlay_to_client(&app2);
             }
             Ok(())
         })

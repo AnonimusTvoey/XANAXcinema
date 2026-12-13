@@ -23,6 +23,7 @@ import {
   PhysicalSize,
 } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { api, isTauri } from "../../lib/api";
 import { useSettings } from "../../store/settings";
 import { usePlayerStore } from "../../store/player";
@@ -173,6 +174,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const upscaleModeRef = useRef(upscaleMode);
   upscaleModeRef.current = upscaleMode;
   const autoSubTried = useRef(false);
+  /** Subtitle count before a custom load; the poll selects the appended
+      track once mpv reports it, instead of whichever track was first. */
+  const subLoadPending = useRef<{ before: number } | null>(null);
   const chaptersKeyRef = useRef<string | null>(null);
   const skipRetryKey = useRef<string | null>(null);
   const [nightOn, setNightOn] = useState(false);
@@ -465,6 +469,120 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     usePlayerStore.getState().close();
   }, []);
 
+  /** PiP X button: leave the player entirely in one step — window
+      geometry restored first, then the session closes to the main app. */
+  const closePlayerFully = useCallback(() => {
+    if (pipOnRef.current && isTauri()) {
+      setPipOn(false);
+      void restorePipWindow();
+    }
+    if (engineRef.current === "native") {
+      void api.playerPause(true).catch(() => undefined);
+    } else {
+      videoRef.current?.pause();
+    }
+    usePlayerStore.getState().close();
+  }, []);
+
+  /* ------------------------------------------------------ custom subtitles */
+  const syncWebSubs = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const tracks: PlayerTrack[] = Array.from(video.textTracks).map(
+      (track, index) => ({
+        id: index + 1,
+        kind: "sub",
+        title: track.label || `Субтитры ${index + 1}`,
+        lang: track.language || null,
+        selected: track.mode === "showing",
+        external: true,
+      }),
+    );
+    update({
+      subTracks: tracks,
+      subId: tracks.find((track) => track.selected)?.id ?? null,
+    });
+  }, [update]);
+
+  const loadSubSourceNative = useCallback(async (source: string) => {
+    subLoadPending.current = { before: controlRef.current.subTracks.length };
+    autoSubTried.current = false;
+    try {
+      await api.playerSubLoad(source);
+    } catch (error) {
+      subLoadPending.current = null;
+      toast("Не удалось загрузить субтитры", "error", String(error));
+    }
+  }, []);
+
+  const addWebSubTrack = useCallback(
+    (src: string, label: string) => {
+      const video = videoRef.current;
+      if (!video) return;
+      const trackEl = document.createElement("track");
+      trackEl.kind = "subtitles";
+      trackEl.src = src;
+      trackEl.label = label;
+      trackEl.srclang = "und";
+      trackEl.addEventListener("load", () => {
+        Array.from(video.textTracks).forEach((track) => {
+          track.mode = track.label === label ? "showing" : "disabled";
+        });
+        syncWebSubs();
+        toast("Субтитры загружены", "success");
+      });
+      video.appendChild(trackEl);
+      // textTracks only lists the element once parsed; nudge a resync.
+      window.setTimeout(syncWebSubs, 400);
+    },
+    [syncWebSubs],
+  );
+
+  const loadSubFile = useCallback(async () => {
+    if (engineRef.current === "native" && isTauri()) {
+      let selected: string | string[] | null = null;
+      try {
+        selected = await openFileDialog({
+          multiple: false,
+          title: "Выбрать файл субтитров",
+          filters: [
+            { name: "Субтитры", extensions: ["srt", "vtt", "ass", "ssa"] },
+          ],
+        });
+      } catch (error) {
+        toast("Не удалось открыть выбор файла", "error", String(error));
+        return;
+      }
+      const path = Array.isArray(selected) ? selected[0] : selected;
+      if (path) void loadSubSourceNative(path);
+      return;
+    }
+    // Web engine: a filesystem path cannot be a <track> src — go through
+    // an object URL from a native file input instead.
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".srt,.vtt,.ass,.ssa";
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      addWebSubTrack(URL.createObjectURL(file), file.name);
+    };
+    input.click();
+  }, [addWebSubTrack, loadSubSourceNative]);
+
+  const loadSubUrl = useCallback(
+    async (url: string) => {
+      const trimmed = url.trim();
+      if (!trimmed) return;
+      if (engineRef.current === "native" && isTauri()) {
+        void loadSubSourceNative(trimmed);
+        return;
+      }
+      addWebSubTrack(trimmed, "Свои субтитры");
+    },
+    [addWebSubTrack, loadSubSourceNative],
+  );
+
   /* --------------------------------------------------------------- boot mpv */
   useEffect(() => {
     let cancelled = false;
@@ -610,9 +728,24 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           hwdec: snapshot.hwdec ?? null,
           ready: snapshot.ready,
         });
+        // A freshly loaded custom subtitle track wins over auto-select:
+        // pick the newly appended track, not whichever came first.
+        if (
+          subLoadPending.current &&
+          snapshot.subTracks.length > subLoadPending.current.before
+        ) {
+          const added = snapshot.subTracks[snapshot.subTracks.length - 1];
+          subLoadPending.current = null;
+          autoSubTried.current = true;
+          if (added) {
+            void api.playerTrack("sub", added.id).catch(() => undefined);
+            update({ subId: added.id });
+            toast("Субтитры загружены", "success");
+          }
+        }
         // Auto-enable the first subtitle track when mpv has none selected
         // (external/embedded subs otherwise stay off despite existing).
-        if (!autoSubTried.current && snapshot.subTracks.length > 0) {
+        else if (!autoSubTried.current && snapshot.subTracks.length > 0) {
           autoSubTried.current = true;
           if (snapshot.subId == null) {
             const first = snapshot.subTracks[0];
@@ -852,6 +985,15 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           case "repeat":
             repeat();
             break;
+          case "subloadfile":
+            void loadSubFile();
+            break;
+          case "subloadurl":
+            void loadSubUrl(str);
+            break;
+          case "closefull":
+            closePlayerFully();
+            break;
           case "close":
             close();
             break;
@@ -890,63 +1032,48 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         const overlay = await WebviewWindow.getByLabel("player-overlay");
         if (!overlay || disposed) return;
         const win = getCurrentWindow();
+        // The dock is a CHILD window of main: the OS carries it during
+        // drags and z-orders it with the parent, so moving must never
+        // trigger position/size IPC from here (that round-trip is what
+        // made the pieces chase the window). Rust mirrors the size on
+        // every resize event synchronously; this JS sync is only a
+        // safety net for fullscreen transitions, size-only, no show().
+        const updateRect = async () => {
+          const [pos, size] = await Promise.all([win.innerPosition(), win.innerSize()]);
+          windowRectRef.current = {
+            x: pos.x,
+            y: pos.y,
+            width: size.width,
+            height: size.height,
+          };
+          return size;
+        };
         const sync = async () => {
           try {
-            // Client area (inner rect): the dock must cover exactly the
-            // webview/viewport the video surface occupies — the outer
-            // rect includes the undecorated frame/shadow and shifted the
-            // dock past the window edges.
-            const [pos, size] = await Promise.all([win.innerPosition(), win.innerSize()]);
-            windowRectRef.current = {
-              x: pos.x,
-              y: pos.y,
-              width: size.width,
-              height: size.height,
-            };
-            await overlay.show().catch(() => undefined);
-            await overlay.setPosition(new PhysicalPosition(pos.x, pos.y));
+            const size = await updateRect();
+            if (disposed) return;
             await overlay.setSize(new PhysicalSize(size.width, size.height));
           } catch {
             /* best-effort */
           }
         };
-        // Fullscreen/resize transitions settle over a few hundred ms —
-        // re-sync repeatedly so no transparent frame/gap remains at edges.
         const queueSync = () => {
           void sync();
           timers.push(
-            window.setTimeout(() => void sync(), 150),
-            window.setTimeout(() => void sync(), 450),
-            window.setTimeout(() => void sync(), 900),
-            window.setTimeout(() => void sync(), 1600),
+            window.setTimeout(() => void sync(), 250),
+            window.setTimeout(() => void sync(), 800),
           );
         };
         queueSync();
         if (disposed) return;
-        unlisteners.push(await win.onMoved(queueSync));
-        unlisteners.push(await win.onResized(queueSync));
-        // Hide the always-on-top overlay when the user switches to another
-        // app (both windows unfocused), show it again when the main
-        // window is focused. Clicking dock controls focuses the overlay
-        // itself, which must keep it visible.
+        // Moves only refresh the on-screen rect used by the cursor-wake
+        // poll — zero overlay IPC, zero desync.
         unlisteners.push(
-          await win.onFocusChanged(({ payload: focused }) => {
-            void (async () => {
-              try {
-                if (focused) {
-                  await overlay.show();
-                  return;
-                }
-                await new Promise((resolve) => window.setTimeout(resolve, 120));
-                const overlayFocused = await overlay.isFocused().catch(() => false);
-                const mainFocused = await win.isFocused().catch(() => false);
-                if (!overlayFocused && !mainFocused) await overlay.hide();
-              } catch {
-                /* best-effort */
-              }
-            })();
+          await win.onMoved(() => {
+            void updateRect().catch(() => undefined);
           }),
         );
+        unlisteners.push(await win.onResized(queueSync));
       } catch {
         /* overlay window may not exist yet */
       }
@@ -1221,10 +1348,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         void restorePipWindow();
         setPipOn(false);
       }
-      // Tell the dock window to close itself right away — relying on the
-      // Rust destroy path alone left it floating over the title page
-      // after pressing Back (it kept rendering the last state forever).
-      void emitTo("player-overlay", "dock://closed", {}).catch(() => undefined);
+      // The dock is torn down by Rust playerDestroy below (hide surface +
+      // hide/destroy dock first, then stop mpv). Deliberately NOT via a
+      // dock://closed emit: on episode remount that async event could
+      // land after the NEW dock was created and kill it. Ordered IPC to
+      // Rust cannot race the next playerInit the same way.
       void persistProgress(true);
       bumpProgress();
       if (isTauri()) {
@@ -1644,6 +1772,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     const key = `${playback.media.id}:${playback.episode}`;
     if (skipFetchedKey.current === key) return;
     skipFetchedKey.current = key;
+    // New episode: drop the previous episode's intervals immediately so
+    // a stale skip button can never show for footage it does not describe.
+    setSkipIntervals([]);
     let active = true;
     let retryTimer: number | undefined;
     const finish = (intervals: SkipInterval[]) => {
@@ -1981,7 +2112,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         const el = (event.target as HTMLElement).closest(
           "button, input, select, a, [tabindex]",
         );
-        if (el instanceof HTMLElement) el.blur();
+        // Text inputs (subtitle URL field) keep focus so they stay typable;
+        // buttons/range sliders still blur so Space toggles play again.
+        const isTextInput =
+          el instanceof HTMLInputElement &&
+          !["range", "checkbox", "radio"].includes(el.type);
+        if (el instanceof HTMLElement && !isTextInput) el.blur();
       }}
     >
       {/* Dim the video while a player menu is open (web engine). */}
@@ -2016,7 +2152,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           <p className="truncate text-[10px] text-white/38">{subtitle}</p>
         </div>
 
-        {effectiveSeasons?.length ? (
+        {!pipOn && effectiveSeasons?.length ? (
           <EpisodePickerButton
             seasons={effectiveSeasons}
             currentSeason={playback.season}
@@ -2279,6 +2415,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         compact={pipOn}
         pipOn={pipOn}
         onPip={() => void togglePip()}
+        onClose={pipOn ? closePlayerFully : undefined}
+        onSubLoadFile={() => void loadSubFile()}
+        onSubLoadUrl={(url) => void loadSubUrl(url)}
         subStyle={subStyle}
         onSubStyle={patchSubStyle}
           />

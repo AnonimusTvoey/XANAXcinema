@@ -16,6 +16,7 @@ use tauri::{Manager, WindowEvent};
 use state::AppState;
 
 fn main() {
+    player::mark_main_thread();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -90,6 +91,14 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Player dock is a child window of main: resizes are mirrored
+            // here on the main thread synchronously (no JS IPC lag). Moves
+            // need nothing — the child is carried by the parent natively.
+            if window.label() == "main" {
+                if let WindowEvent::Resized(_) = event {
+                    player::sync_overlay_to_client(window.app_handle());
+                }
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
                 let to_tray = state.bool_setting("close_to_tray", true);
@@ -153,6 +162,7 @@ fn main() {
             commands::player_upscale,
             commands::player_night,
             commands::player_sub_style,
+            commands::player_sub_load,
             commands::update_download,
             commands::update_apply,
             commands::update_run_installer,

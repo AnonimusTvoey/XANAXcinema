@@ -10,7 +10,10 @@ export function PlayerOverlay() {
     <AnimatePresence mode="wait">
       {playback && (
         <PlayerSession
-          key={`${playback.media.mediaType}-${playback.media.id}-${playback.season ?? 0}-${playback.episode ?? 0}-${playback.stream.url}`}
+          // No stream.url in the key: quality/voice switches reload into
+          // the same mpv instance instead of a destroy+init remount (which
+          // flickered the dock and raced its teardown with the new init).
+          key={`${playback.media.mediaType}-${playback.media.id}-${playback.season ?? 0}-${playback.episode ?? 0}`}
           playback={playback}
         />
       )}

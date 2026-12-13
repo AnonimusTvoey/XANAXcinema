@@ -893,6 +893,24 @@ pub fn player_sub_style(
         .map_err(err)
 }
 
+/// Load external subtitles (local .srt/.vtt file or URL) into mpv via
+/// the sub-add command — for streams that carry no subtitle tracks.
+#[tauri::command]
+pub fn player_sub_load(state: State<'_, AppState>, path: String) -> CmdResult<()> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Пустой путь к субтитрам".into());
+    }
+    state
+        .mpv
+        .command(&[
+            "sub-add".to_string(),
+            trimmed.to_string(),
+            "auto".to_string(),
+        ])
+        .map_err(err)
+}
+
 #[tauri::command]
 pub fn player_night(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> {
     let value = if enabled {
