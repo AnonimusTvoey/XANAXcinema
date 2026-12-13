@@ -1253,6 +1253,374 @@ impl VideoProvider for JffTheater {
     }
 }
 
+/* ---------------------------------------------------------------- Kinogo */
+
+const KINOGO_BASES: &[&str] = &[
+    "https://kinogo.net",
+    "https://1.kinogoline.net",
+    "https://kinogo.biz",
+];
+
+pub struct Kinogo;
+
+fn kinogo_player_buttons(html: &str) -> Vec<(String, String)> {
+    // (embed_url, button_label) from <button data-player="…">…</button>
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    if let Ok(re) = regex::Regex::new(
+        r#"(?is)<button[^>]*data-player=["']([^"']+)["'][^>]*>(.*?)</button>"#,
+    ) {
+        for captures in re.captures_iter(html) {
+            let url = util::unescape_html_source(&captures[1]);
+            if url.contains("youtube.") || url.contains("youtu.be") {
+                continue;
+            }
+            if seen.insert(url.clone()) {
+                let label = util::clean_text(&captures[2]);
+                out.push((url, label));
+            }
+        }
+    }
+    out
+}
+
+#[async_trait]
+impl VideoProvider for Kinogo {
+    fn id(&self) -> &'static str {
+        "kinogo"
+    }
+    fn name(&self) -> &'static str {
+        "Киного"
+    }
+    fn accent(&self) -> &'static str {
+        "#ff7847"
+    }
+    fn description(&self) -> &'static str {
+        "Русские озвучки в HD, плееры Domem/NextEmbed."
+    }
+
+    async fn search(
+        &self,
+        ctx: &ProviderCtx,
+        query: &SearchQuery,
+    ) -> Result<Vec<ProviderMatch>> {
+        // Kinogo (DataLife redesign) searches via GET with story=…
+        let mut tasks = Vec::new();
+        let mut spellings: Vec<&str> = vec![query.title.trim()];
+        let original = query.original_title.trim();
+        if !original.is_empty() && original != query.title.trim() {
+            spellings.push(original);
+        }
+        for base in KINOGO_BASES {
+            for story in &spellings {
+                let url = format!(
+                    "{base}/?do=search&subaction=search&story={}",
+                    utf8_percent_encode(story)
+                );
+                let http = ctx.http.clone();
+                let base_owned = base.to_string();
+                tasks.push(async move {
+                    let html = util::fetch_text(&http, &url, Some(&format!("{base_owned}/")))
+                        .await
+                        .ok()?;
+                    Some((html, base_owned))
+                });
+            }
+        }
+        let outcomes = join_all(tasks).await;
+        let query_tokens: HashSet<String> =
+            [query.title.as_str(), query.original_title.as_str()]
+                .iter()
+                .flat_map(|value| norm_tokens(value))
+                .collect();
+        let threshold = ((query_tokens.len() + 1) / 2).max(1);
+        let mut results: Vec<ProviderMatch> = Vec::new();
+        let mut seen = HashSet::new();
+        for outcome in outcomes.into_iter().flatten() {
+            let (html, base) = outcome;
+            for (text, url) in util::extract_anchors(&html, &base, &[".html"]) {
+                if !seen.insert(url.clone()) {
+                    continue;
+                }
+                let title = util::clean_text(&text);
+                if title.len() < 2 {
+                    continue;
+                }
+                let cand: HashSet<String> =
+                    norm_tokens(&format!("{title} {url}")).into_iter().collect();
+                if !query_tokens.is_empty()
+                    && query_tokens.intersection(&cand).count() < threshold
+                {
+                    continue;
+                }
+                results.push(ProviderMatch {
+                    id: url.clone(),
+                    year: find_year(&title).or_else(|| find_year(&url)),
+                    title,
+                    url,
+                    poster: None,
+                    note: None,
+                });
+            }
+        }
+        results.sort_by_key(|candidate| {
+            std::cmp::Reverse(relevance(
+                query,
+                &candidate.title,
+                candidate.note.as_deref(),
+                &candidate.url,
+                candidate.year.as_deref(),
+            ))
+        });
+        results.truncate(16);
+        Ok(results)
+    }
+
+    async fn translations(&self, ctx: &ProviderCtx, url: &str) -> Result<Vec<Translation>> {
+        let html = util::fetch_text(&ctx.http, url, Some(url)).await?;
+        let buttons = kinogo_player_buttons(&html);
+        if buttons.is_empty() {
+            return Ok(vec![Translation {
+                id: url.to_string(),
+                name: "Русская озвучка".to_string(),
+                kind: "voice".to_string(),
+                url: url.to_string(),
+            }]);
+        }
+        Ok(buttons
+            .into_iter()
+            .enumerate()
+            .map(|(index, (embed_url, label))| Translation {
+                id: embed_url.clone(),
+                name: if label.is_empty() {
+                    format!("Киного Плеер {}", index + 1)
+                } else {
+                    label
+                },
+                kind: "voice".to_string(),
+                url: embed_url,
+            })
+            .collect())
+    }
+
+    async fn streams(
+        &self,
+        ctx: &ProviderCtx,
+        url: &str,
+        _season: Option<u32>,
+        _episode: Option<u32>,
+    ) -> Result<Vec<StreamLink>> {
+        // url is either an embed URL (chosen player) or the catalogue page.
+        let target = if url.contains("data-player") || url.ends_with(".html") {
+            let html = util::fetch_text(&ctx.http, url, Some(url)).await?;
+            match kinogo_player_buttons(&html).into_iter().next() {
+                Some((embed, _)) => embed,
+                None => url.to_string(),
+            }
+        } else {
+            url.to_string()
+        };
+        let html = util::fetch_text(&ctx.http, &target, Some(url)).await?;
+        let subtitles = track_subtitles(&html);
+        let mut streams: Vec<StreamLink> = util::extract_stream_urls(&html, Some(&target))
+            .into_iter()
+            .map(|media| {
+                make_stream(ctx, &media, "kinogo", "Русская озвучка", &target, subtitles.clone())
+            })
+            .collect();
+        if streams.is_empty() {
+            return Err(anyhow!(
+                "Киного не отдало прямой поток из плеера. Попробуйте другую озвучку/источник."
+            ));
+        }
+        streams.dedup_by(|a, b| a.url == b.url);
+        Ok(streams)
+    }
+}
+
+/* -------------------------------------------------------------- LostFilm */
+
+const LOSTFILM_BASE: &str = "https://www.lostfilm.tv";
+
+pub struct LostFilm;
+
+#[async_trait]
+impl VideoProvider for LostFilm {
+    fn id(&self) -> &'static str {
+        "lostfilm"
+    }
+    fn name(&self) -> &'static str {
+        "LostFilm"
+    }
+    fn accent(&self) -> &'static str {
+        "#7dd35f"
+    }
+    fn description(&self) -> &'static str {
+        "Студийная озвучка LostFilm, сериалы и фильмы в HD."
+    }
+
+    async fn search(
+        &self,
+        ctx: &ProviderCtx,
+        query: &SearchQuery,
+    ) -> Result<Vec<ProviderMatch>> {
+        let mut tasks = Vec::new();
+        let mut spellings: Vec<&str> = vec![query.title.trim()];
+        let original = query.original_title.trim();
+        if !original.is_empty() && original != query.title.trim() {
+            spellings.push(original);
+        }
+        for story in &spellings {
+            let url = format!(
+                "{LOSTFILM_BASE}/search/?q={}",
+                utf8_percent_encode(story)
+            );
+            let http = ctx.http.clone();
+            tasks.push(async move {
+                util::fetch_text(&http, &url, Some(LOSTFILM_BASE))
+                    .await
+                    .ok()
+            });
+        }
+        let outcomes = join_all(tasks).await;
+        let query_tokens: HashSet<String> =
+            [query.title.as_str(), query.original_title.as_str()]
+                .iter()
+                .flat_map(|value| norm_tokens(value))
+                .collect();
+        let threshold = ((query_tokens.len() + 1) / 2).max(1);
+        let mut results: Vec<ProviderMatch> = Vec::new();
+        let mut seen = HashSet::new();
+        for outcome in outcomes.into_iter().flatten() {
+            for (text, raw_url) in util::extract_anchors(&outcome, LOSTFILM_BASE, &["/series/", "/movies/"]) {
+                // Normalise episode deep-links back to the series root.
+                let root = match raw_url.find("/season_") {
+                    Some(idx) => raw_url[..idx].to_string(),
+                    None => raw_url,
+                };
+                if !seen.insert(root.clone()) {
+                    continue;
+                }
+                let title = util::clean_text(&text);
+                if title.len() < 2 {
+                    continue;
+                }
+                let cand: HashSet<String> =
+                    norm_tokens(&format!("{title} {root}")).into_iter().collect();
+                if !query_tokens.is_empty()
+                    && query_tokens.intersection(&cand).count() < threshold
+                {
+                    continue;
+                }
+                results.push(ProviderMatch {
+                    id: root.clone(),
+                    year: find_year(&title).or_else(|| find_year(&root)),
+                    title,
+                    url: root,
+                    poster: None,
+                    note: Some("LostFilm".to_string()),
+                });
+            }
+        }
+        results.sort_by_key(|candidate| {
+            std::cmp::Reverse(relevance(
+                query,
+                &candidate.title,
+                candidate.note.as_deref(),
+                &candidate.url,
+                candidate.year.as_deref(),
+            ))
+        });
+        results.truncate(16);
+        Ok(results)
+    }
+
+    async fn translations(&self, ctx: &ProviderCtx, url: &str) -> Result<Vec<Translation>> {
+        let _ = ctx;
+        Ok(vec![Translation {
+            id: url.to_string(),
+            name: "LostFilm (RU)".to_string(),
+            kind: "voice".to_string(),
+            url: url.to_string(),
+        }])
+    }
+
+    async fn streams(
+        &self,
+        ctx: &ProviderCtx,
+        url: &str,
+        season: Option<u32>,
+        episode: Option<u32>,
+    ) -> Result<Vec<StreamLink>> {
+        // Episode pages carry their own play button with data-src mp4.
+        let root = match url.find("/season_") {
+            Some(idx) => url[..idx].to_string(),
+            None => url.trim_end_matches('/').to_string(),
+        };
+        let target = if root.contains("/series/") {
+            if let (Some(season), Some(episode)) = (season, episode) {
+                format!("{root}/season_{season}/episode_{episode}/")
+            } else {
+                format!("{root}/")
+            }
+        } else {
+            format!("{root}/")
+        };
+        let html = util::fetch_text(&ctx.http, &target, Some(url)).await?;
+        let document = Html::parse_document(&html);
+        let mut found: Option<(String, Vec<String>)> = None;
+        if let Ok(selector) = Selector::parse("[data-quality][data-src]") {
+            for node in document.select(&selector) {
+                let Some(src) = node.value().attr("data-src") else {
+                    continue;
+                };
+                if src.ends_with(".mp4") || src.contains(".mp4") {
+                    let qualities = node
+                        .value()
+                        .attr("data-quality")
+                        .unwrap_or_default()
+                        .split(',')
+                        .map(|value| value.trim().to_string())
+                        .filter(|value| !value.is_empty())
+                        .collect();
+                    found = Some((src.to_string(), qualities));
+                    break;
+                }
+            }
+        }
+        let Some((base_mp4, qualities)) = found else {
+            return Err(anyhow!(
+                "LostFilm не отдал файл этой серии (страница эпизода без плеера)."
+            ));
+        };
+        let mut streams: Vec<StreamLink> = Vec::new();
+        let labels: Vec<String> = if qualities.is_empty() {
+            vec![String::new()]
+        } else {
+            qualities
+        };
+        for label in labels {
+            let media = if label.is_empty() {
+                base_mp4.clone()
+            } else if let Ok(re) = regex::Regex::new(r"_\d+p(\.mp4)") {
+                re.replace(&base_mp4, &format!("_{label}$1")).to_string()
+            } else {
+                base_mp4.clone()
+            };
+            let mut stream = make_stream(ctx, &media, "lostfilm", "LostFilm", &target, Vec::new());
+            if !label.is_empty() {
+                stream.quality = label;
+            }
+            stream.kind = "file".to_string();
+            streams.push(stream);
+        }
+        if streams.is_empty() {
+            return Err(anyhow!("LostFilm не отдал прямой поток."));
+        }
+        Ok(streams)
+    }
+}
+
 /* -------------------------------------------------------------- CineBeta */
 
 pub struct CineBeta;

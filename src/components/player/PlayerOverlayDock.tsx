@@ -25,6 +25,7 @@ import {
   type TrackOption,
 } from "./PlayerControls";
 import { cn } from "../../lib/utils";
+import { Spinner } from "../ui/Spinner";
 import { api } from "../../lib/api";
 import type { Episode, SeasonSummary } from "../../lib/types";
 
@@ -442,6 +443,24 @@ export function PlayerOverlayDock() {
           menuOpen ? "opacity-100" : "opacity-0",
         )}
       />
+
+      {/* Loading indicator: the mpv surface covers the main webview, so
+          first-frame/buffering feedback must live here in the dock. */}
+      {(!dock.ready || dock.buffering) && dock.bannerKind !== "ended" && (
+        <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
+          <div className="flex flex-col items-center gap-2.5 rounded-full border border-white/[0.16] bg-[rgba(22,22,28,0.62)] px-5 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_18px_50px_-16px_rgba(0,0,0,0.85)] backdrop-blur-2xl backdrop-saturate-150">
+            <span className="flex items-center gap-2.5 text-[12px] font-medium text-white/85">
+              <Spinner size={14} className="border-white/30 border-t-white" />
+              {dock.ready ? "Буферизация…" : "Загрузка потока…"}
+            </span>
+            {dock.subtitle && (
+              <span className="max-w-[420px] truncate text-[10px] text-white/40">
+                {dock.subtitle}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Native pause indicator (web has its own big play overlay). */}
       {dock.paused && dock.ready && !dock.buffering && !dock.pip && (

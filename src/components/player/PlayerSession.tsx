@@ -42,6 +42,7 @@ import {
 } from "./PlayerControls";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
+import logoUrl from "../../assets/logo.png";
 
 type Engine = "probing" | "native" | "web";
 
@@ -111,6 +112,63 @@ interface ControlState {
   /** Coded video size — drives the PiP aspect lock. */
   videoWidth: number;
   videoHeight: number;
+}
+
+/** Apple-style player loading splash (engine probing / first frame not
+    ready yet) — replaces the bare spinner over black. */
+function PlayerLoadingSplash({
+  title,
+  subtitle,
+  backdrop,
+}: {
+  title: string;
+  subtitle: string;
+  backdrop?: string | null;
+}) {
+  return (
+    <div className="absolute inset-0 grid place-items-center overflow-hidden bg-ink-950">
+      {backdrop && (
+        <img
+          src={backdrop}
+          alt=""
+          className="absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl"
+        />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-b from-ink-950/60 via-ink-950/85 to-ink-950" />
+      <div className="absolute left-1/2 top-1/2 h-[360px] w-[360px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/[0.05] blur-[100px]" />
+      <div className="relative flex flex-col items-center px-6 text-center">
+        <motion.img
+          src={logoUrl}
+          alt="XANAX Cinema"
+          draggable={false}
+          initial={{ opacity: 0, scale: 0.85, y: 12 }}
+          animate={{ opacity: 1, scale: [1, 1.045, 1], y: 0 }}
+          transition={{
+            opacity: { duration: 0.3 },
+            scale: { duration: 2.2, repeat: Infinity, ease: "easeInOut" },
+            y: { type: "spring", stiffness: 260, damping: 22 },
+          }}
+          className="h-[84px] w-[84px] rounded-[22px] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/10"
+        />
+        <p className="mt-5 max-w-[480px] truncate text-[16px] font-semibold text-white/90">
+          {title}
+        </p>
+        {subtitle && (
+          <p className="mt-1 text-[11.5px] text-white/40">{subtitle}</p>
+        )}
+        <div className="mt-6 h-[3px] w-[180px] overflow-hidden rounded-full bg-white/[0.10]">
+          <motion.div
+            className="h-full w-[42%] rounded-full bg-white"
+            animate={{ x: ["-110%", "260%"] }}
+            transition={{ duration: 1.35, repeat: Infinity, ease: "easeInOut" }}
+          />
+        </div>
+        <p className="mt-3.5 text-[10px] uppercase tracking-[0.24em] text-white/35">
+          Загрузка потока…
+        </p>
+      </div>
+    </div>
+  );
 }
 
 function hostBounds(element: HTMLElement | null) {
@@ -716,7 +774,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     return () => {
       active = false;
     };
-  }, [engine, playback, setEngine, update]);
+    // Keyed on the stream itself, not the whole Playback object:
+    // background alternates enrichment patches playback.alternates and
+    // must NOT restart the current stream.
+  }, [engine, playback.stream, setEngine, update]);
 
   /* --------------------------------------------------------------- mpv poll */
   useEffect(() => {
@@ -1335,7 +1396,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         hlsRef.current = null;
       }
     };
-  }, [engine, playback, update, persistProgress]);
+    // Stream-keyed (see the native loader): alternates patches must not
+    // restart playback.
+  }, [engine, playback.stream, update, persistProgress]);
 
   /* ------------------------------------------------------------ save ticker */
   useEffect(() => {
@@ -2284,17 +2347,22 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           )}
 
           {engine === "probing" && (
-            <div className="absolute inset-0 grid place-items-center bg-ink-950">
-              <div className="flex flex-col items-center gap-3">
-                <Spinner size={30} />
-                <p className="text-[11px] uppercase tracking-[0.22em] text-white/35">
-                  Готовим плеер
-                </p>
-              </div>
-            </div>
+            <PlayerLoadingSplash
+              title={playback.episodeTitle || playback.media.title}
+              subtitle={subtitle}
+              backdrop={playback.media.backdrop}
+            />
           )}
 
-          {engine === "web" && !webError && control.buffering && !ended && (
+          {engine === "web" && !webError && !ended && !control.ready && (
+            <PlayerLoadingSplash
+              title={playback.episodeTitle || playback.media.title}
+              subtitle={subtitle}
+              backdrop={playback.media.backdrop}
+            />
+          )}
+
+          {engine === "web" && !webError && control.buffering && control.ready && !ended && (
             <div className="pointer-events-none absolute inset-0 grid place-items-center">
               <div className="glass-strong flex items-center gap-2.5 rounded-full px-4 py-2">
                 <Spinner size={15} />

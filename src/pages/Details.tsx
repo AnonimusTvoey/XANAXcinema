@@ -57,6 +57,7 @@ import {
   qualityRank,
   statusMeta,
 } from "../lib/utils";
+import logoUrl from "../assets/logo.png";
 
 const statusOptions = [
   { value: "watching", label: "Смотрю" },
@@ -192,6 +193,11 @@ export function Details() {
   );
   const [streams, setStreams] = useState<StreamLink[]>([]);
   const [streamsLoading, setStreamsLoading] = useState(false);
+  // Instant-start splash: shown the moment Play is pressed, while the
+  // source search + autopick runs behind it. Token-guarded so Cancel
+  // (or a second press) invalidates the in-flight attempt.
+  const [starting, setStarting] = useState(false);
+  const startTokenRef = useRef(0);
   const [streamError, setStreamError] = useState<string | null>(null);
   // Sources live in a corner dropdown panel, not in the page flow.
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -356,6 +362,8 @@ export function Details() {
         kodik: 30,
         hdrezka: 70,
         gidonline: 60,
+        kinogo: 60,
+        lostfilm: 65,
         moviesjoy: 10,
         tubi: 0,
         jfftheater: 10,
@@ -409,6 +417,78 @@ export function Details() {
       return out.length ? out : undefined;
     },
     [fetchStreams, get],
+  );
+
+  /** Background dub enrichment: after playback starts instantly, quietly
+      fetch the same provider's other dubs AND the top matches of other
+      providers, then merge everything into the player's voice list.
+      Never blocks the first frame; drops stale results when the user
+      already switched episode/stream. */
+  const enrichAlternatesInBackground = useCallback(
+    (args: {
+      providerId?: string | null;
+      translation?: Translation | null;
+      matchUrl: string;
+      allTranslations: Translation[];
+      s: number;
+      e: number;
+      mediaId: number;
+      streamUrl: string;
+      extraCandidates?: { providerId: string; matchUrl: string; providerName: string }[];
+    }) => {
+      void (async () => {
+        const collected: StreamLink[] = [];
+        if (args.providerId && args.translation && args.allTranslations.length > 1) {
+          try {
+            const own = await buildAlternates(
+              args.providerId,
+              args.translation,
+              args.allTranslations,
+              args.matchUrl,
+              args.s,
+              args.e,
+            );
+            if (own) collected.push(...own);
+          } catch {
+            /* best-effort */
+          }
+        }
+        for (const cand of (args.extraCandidates ?? []).slice(0, 3)) {
+          try {
+            const trs = await api.providerTranslations(cand.providerId, cand.matchUrl);
+            const tr = pickTranslation(trs);
+            if (!tr) continue;
+            const list = await fetchStreams(cand.providerId, tr.url || cand.matchUrl, args.s, args.e);
+            if (list.length) {
+              collected.push({
+                ...pickBestStream(list, get("default_quality", "1080p")),
+                voice: `${cand.providerName} • ${tr.name}`,
+              });
+            }
+          } catch {
+            /* cross-source dub is best-effort */
+          }
+        }
+        if (!collected.length) return;
+        const current = usePlayerStore.getState().playback;
+        if (
+          !current ||
+          current.media.id !== args.mediaId ||
+          current.stream.url !== args.streamUrl
+        ) {
+          return;
+        }
+        const merged = [...(current.alternates ?? []), ...collected].filter(
+          (stream, index, arr) =>
+            stream.url !== current.stream.url &&
+            arr.findIndex((item) => item.url === stream.url) === index,
+        );
+        if (merged.length) {
+          usePlayerStore.setState({ playback: { ...current, alternates: merged } });
+        }
+      })();
+    },
+    [buildAlternates, fetchStreams, get, pickTranslation],
   );
 
   const runSearch = useCallback(
@@ -643,8 +723,22 @@ export function Details() {
         matchUrl?: string;
         episodeTitle?: string;
         allTranslations?: Translation[];
+        /** Start-attempt token: when cancelled, never open the player. */
+        startToken?: number;
+        /** Other-provider candidates for background dub enrichment. */
+        extraCandidates?: {
+          providerId: string;
+          matchUrl: string;
+          providerName: string;
+        }[];
       } = {},
     ): Promise<void> => {
+      if (
+        options.startToken !== undefined &&
+        startTokenRef.current !== options.startToken
+      ) {
+        return;
+      }
       const media = buildMedia();
       if (!media) return;
       const s = options.season ?? effectiveSeason;
@@ -669,23 +763,10 @@ export function Details() {
         isTv && wantsEpisodes && providerId && translation && matchUrl && providerId !== "vidsrc",
       );
 
-      let alternates = options.alternates;
-      if (
-        !alternates &&
-        providerId &&
-        translation &&
-        allTranslations.length > 1 &&
-        stream.provider === providerId
-      ) {
-        alternates = await buildAlternates(
-          providerId,
-          translation,
-          allTranslations,
-          options.matchUrl || selectedMatch?.url || "",
-          s,
-          e,
-        );
-      }
+      // Alternates are enriched in the background AFTER the player opens
+      // (see enrichAlternatesInBackground) — awaiting them here was the
+      // multi-second "card thinks, then opens" delay.
+      const alternates = options.alternates;
 
       const currentStream: StreamLink = {
         ...stream,
@@ -711,25 +792,14 @@ export function Details() {
           } catch {
             title = undefined;
           }
-          const alt =
-            allTranslations.length > 1
-              ? await buildAlternates(
-                  providerId,
-                  translation,
-                  allTranslations,
-                  options.matchUrl || selectedMatch?.url || "",
-                  ts,
-                  te,
-                )
-              : undefined;
           const resumeItem = resumeFor(ts, te);
           const nNext = episodeNeighbour(seasonList, ts, te, 1);
           const nPrev = episodeNeighbour(seasonList, ts, te, -1);
-          return {
+          const built: Playback = {
             media,
             stream: { ...best, voice: translation.name },
             streams: fetched,
-            alternates: alt,
+            alternates: undefined,
             startedAt: resumeItem?.position ?? 0,
             season: ts,
             episode: te,
@@ -747,6 +817,18 @@ export function Details() {
               ? (js: number, je: number) => buildEpisode(js, je)
               : undefined,
           };
+          enrichAlternatesInBackground({
+            providerId,
+            translation,
+            matchUrl,
+            allTranslations,
+            s: ts,
+            e: te,
+            mediaId: media.id,
+            streamUrl: built.stream.url,
+            extraCandidates: options.extraCandidates,
+          });
+          return built;
         } catch {
           return null;
         }
@@ -775,6 +857,18 @@ export function Details() {
             : undefined,
         jumpTo: jumpable ? (js: number, je: number) => buildEpisode(js, je) : undefined,
       });
+      // Player is already open — fill the voice list in the background.
+      enrichAlternatesInBackground({
+        providerId,
+        translation,
+        matchUrl,
+        allTranslations,
+        s,
+        e,
+        mediaId: media.id,
+        streamUrl: currentStream.url,
+        extraCandidates: options.extraCandidates,
+      });
     },
     [
       buildMedia,
@@ -787,6 +881,7 @@ export function Details() {
       selectedMatch,
       translations,
       buildAlternates,
+      enrichAlternatesInBackground,
       fetchStreams,
       seasonList,
       tmdbId,
@@ -802,7 +897,10 @@ export function Details() {
     list: ProviderStatus[],
     s = effectiveSeason,
     e = effectiveEpisode,
+    token?: number,
   ): Promise<boolean> => {
+    const cancelled = () =>
+      token !== undefined && startTokenRef.current !== token;
     const candidates: { status: ProviderStatus; match: ProviderMatch; score: number }[] = [];
     for (const status of list) {
       if (!status.ok) continue;
@@ -824,6 +922,7 @@ export function Details() {
       ) {
         continue;
       }
+      if (cancelled()) return false;
       attempts += 1;
       setSelectedProvider(best.status.provider);
       setSelectedMatch(best.match);
@@ -831,6 +930,7 @@ export function Details() {
       setSourceError(null);
       try {
         const trs = await api.providerTranslations(best.status.provider, best.match.url);
+        if (cancelled()) return false;
         setTranslations(trs);
         // Resume with the dub the user actually watched last time.
         const storedVoice = latestProgress?.voice;
@@ -839,17 +939,38 @@ export function Details() {
           pickTranslation(trs);
         if (!tr) continue;
         const fetched = await loadStreams(best.status.provider, best.match, tr, s, e);
+        if (cancelled()) return false;
         if (!fetched.length) continue;
-        const alternates = await buildAlternates(best.status.provider, tr, trs, best.match.url, s, e);
+        // Other providers' top matches feed the player's voice list in
+        // the background — playback itself starts right now.
+        const extraCandidates = candidates
+          .filter(
+            (cand) =>
+              cand.status.provider !== best.status.provider &&
+              cand.status.provider !== "torrserver" &&
+              cand.status.provider !== "torrentsearch",
+          )
+          .filter(
+            (cand, index, arr) =>
+              arr.findIndex((item) => item.status.provider === cand.status.provider) ===
+              index,
+          )
+          .slice(0, 3)
+          .map((cand) => ({
+            providerId: cand.status.provider,
+            matchUrl: cand.match.url,
+            providerName: cand.status.name,
+          }));
         await playStream(pickBestStream(fetched, get("default_quality", "1080p")), fetched, {
           season: s,
           episode: e,
-          alternates,
           voiceLabel: tr.name,
           providerId: best.status.provider,
           translation: tr,
           matchUrl: best.match.url,
           allTranslations: trs,
+          startToken: token,
+          extraCandidates,
         });
         return true;
       } catch (error) {
@@ -886,6 +1007,12 @@ export function Details() {
         toast("Воспроизведение доступно в приложении", "info", "Запустите XANAX Cinema через Tauri.");
         return;
       }
+      // Instant feedback: the splash covers the card while search +
+      // autopick run underneath; playback replaces it seamlessly.
+      const token = ++startTokenRef.current;
+      setStarting(true);
+      const cancelled = () => startTokenRef.current !== token;
+      try {
       if (isTv) {
         setSeason(s);
         setEpisode(e);
@@ -896,6 +1023,7 @@ export function Details() {
         await playStream(pickBestStream(streams, get("default_quality", "1080p")), streams, {
           season: isTv ? s : undefined,
           episode: isTv ? e : undefined,
+          startToken: token,
         });
         return;
       }
@@ -917,32 +1045,41 @@ export function Details() {
               title = undefined;
             }
           }
+          if (cancelled()) return;
           await playStream(pickBestStream(list, get("default_quality", "1080p")), list, {
             season: isTv ? s : undefined,
             episode: isTv ? e : undefined,
             episodeTitle: title,
+            startToken: token,
           });
         }
         return;
       }
+      if (cancelled()) return;
       const searched =
         isCurrentSelection && statuses
           ? statuses
           : await runSearch(isTv ? s : undefined, isTv ? e : undefined);
+      if (cancelled()) return;
       if (searched && searched.length) {
         const opened = await openBest(
           searched,
           isTv ? s : undefined,
           isTv ? e : undefined,
+          token,
         );
         if (opened) return;
       }
+      if (cancelled()) return;
       setSourcesOpen(true);
       toast(
         "Автоподбор не нашёл поток",
         "info",
         "Откройте «Источники» в правом верхнем углу или вставьте прямую ссылку.",
       );
+      } finally {
+        if (startTokenRef.current === token) setStarting(false);
+      }
     },
     [
       isTv,
@@ -1825,7 +1962,126 @@ export function Details() {
           </Modal>
         )}
       </AnimatePresence>
+
+      <AnimatePresence>
+        {starting && (
+          <StartSplash
+            title={data.title}
+            subtitle={
+              isTv
+                ? `Сезон ${effectiveSeason} • Серия ${effectiveEpisode}`
+                : "Скоро начнём"
+            }
+            backdrop={data.backdrop}
+            onCancel={() => {
+              startTokenRef.current += 1;
+              setStarting(false);
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
+  );
+}
+
+const START_STEPS = [
+  "Ищем источники…",
+  "Сравниваем озвучки…",
+  "Проверяем потоки…",
+  "Подбираем лучшее качество…",
+  "Готовим плеер…",
+];
+
+/** Apple-style launch splash shown instantly on Play while the source
+    search/autopick runs behind it — replaces the dead "card thinks for
+    7 seconds" wait. */
+function StartSplash({
+  title,
+  subtitle,
+  backdrop,
+  onCancel,
+}: {
+  title: string;
+  subtitle: string;
+  backdrop?: string | null;
+  onCancel: () => void;
+}) {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setStep((value) => (value + 1) % START_STEPS.length),
+      1600,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.3 }}
+      className="fixed inset-0 z-[260] flex flex-col items-center justify-center overflow-hidden bg-ink-950"
+    >
+      {backdrop && (
+        <img
+          src={backdrop}
+          alt=""
+          className="absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl"
+        />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-b from-ink-950/70 via-ink-950/85 to-ink-950" />
+      <div className="absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/[0.06] blur-[110px]" />
+      <div className="relative flex flex-col items-center px-6 text-center">
+        <motion.img
+          src={logoUrl}
+          alt="XANAX Cinema"
+          draggable={false}
+          initial={{ opacity: 0, scale: 0.82, y: 14 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ type: "spring", stiffness: 260, damping: 22 }}
+          className="h-[92px] w-[92px] rounded-[24px] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/10"
+        />
+        <motion.p
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.12 }}
+          className="mt-6 max-w-[520px] truncate text-[19px] font-semibold tracking-[-0.01em] text-white/95"
+        >
+          {title}
+        </motion.p>
+        {subtitle && (
+          <p className="mt-1.5 text-[12px] text-white/45">{subtitle}</p>
+        )}
+        <div className="mt-7 h-[3px] w-[190px] overflow-hidden rounded-full bg-white/[0.10]">
+          <motion.div
+            className="h-full w-[42%] rounded-full bg-white"
+            animate={{ x: ["-110%", "260%"] }}
+            transition={{ duration: 1.35, repeat: Infinity, ease: "easeInOut" }}
+          />
+        </div>
+        <div className="relative mt-4 h-5">
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={step}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.3 }}
+              className="text-[11px] uppercase tracking-[0.22em] text-white/45"
+            >
+              {START_STEPS[step]}
+            </motion.p>
+          </AnimatePresence>
+        </div>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="mt-8 rounded-full border border-white/[0.14] bg-white/[0.06] px-5 py-2 text-[12px] font-medium text-white/70 backdrop-blur transition hover:bg-white/[0.12] hover:text-white active:scale-[0.97]"
+        >
+          Отмена
+        </button>
+      </div>
+    </motion.div>
   );
 }
 

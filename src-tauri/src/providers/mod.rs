@@ -191,6 +191,8 @@ impl ProviderRegistry {
                 Arc::new(kodik::Kodik),
                 Arc::new(extra::HdRezka),
                 Arc::new(extra::GidOnline),
+                Arc::new(extra::Kinogo),
+                Arc::new(extra::LostFilm),
                 Arc::new(extra::MoviesJoy),
                 Arc::new(extra::Tubi),
                 Arc::new(extra::JffTheater),
