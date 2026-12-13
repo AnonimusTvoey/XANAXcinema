@@ -1,0 +1,997 @@
+     Running BeforeDevCommand (`npm run dev`)
+
+> xanax-cinema@1.0.0 dev
+> vite --port 1420 --strictPort
+
+
+  [32m[1mVITE[22m v6.4.6[39m  [2mready in [0m[1m586[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m1420[22m/[39m
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+        Info Watching D:\XANAXcinema\src-tauri for changes...
+[1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 12.58s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+        Info File src-tauri\src\providers\mod.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: function `episode_code_in` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:280:4
+    [1m[96m|[0m
+[1m[96m280[0m [1m[96m|[0m fn episode_code_in(text: &str) -> Option<String> {
+    [1m[96m|[0m    [1m[93m^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `filter_streams_for_episode` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:305:8
+    [1m[96m|[0m
+[1m[96m305[0m [1m[96m|[0m pub fn filter_streams_for_episode(
+    [1m[96m|[0m        [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…        Info File src-tauri\src\commands.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…        Info File src-tauri\src\providers\eneyida.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 15.73s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+        Info File src-tauri\src\providers\torrserv.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `encode_path` is never used[0m
+   [1m[96m--> [0msrc\providers\torrserv.rs:151:4
+    [1m[96m|[0m
+[1m[96m151[0m [1m[96m|[0m fn encode_path(path: &str) -> String {
+    [1m[96m|[0m    [1m[93m^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `matrix_stream_url` is never used[0m
+   [1m[96m--> [0msrc\providers\torrserv.rs:161:4
+    [1m[96m|[0m
+[1m[96m161[0m [1m[96m|[0m fn matrix_stream_url(base: &str, hash: &str, file_path: &str, file_id: i64) -> String {
+    [1m[96m|[0m    [1m[93m^^^^^^^^^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…        Info File src-tauri\src\providers\torrserv.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…[2m05:31:01[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/details/SourcePanel.tsx, /src/styles.css[22m
+                                                            [1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 10.51s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+[2m05:31:07[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/details/SourcePanel.tsx, /src/styles.css[22m
+        Info File src-tauri\src\commands.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: unused imports: `Duration` and `Instant`[0m
+ [1m[96m--> [0msrc\commands.rs:4:17
+  [1m[96m|[0m
+[1m[96m4[0m [1m[96m|[0m use std::time::{Duration, Instant};
+  [1m[96m|[0m                 [1m[93m^^^^^^^^[0m  [1m[93m^^^^^^^[0m
+  [1m[96m|[0m
+  [1m[96m= [0m[1m[97mnote[0m: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+[1m[93mwarning[0m[1m[97m: unused import: `futures::future::join_all`[0m
+ [1m[96m--> [0msrc\commands.rs:6:5
+  [1m[96m|[0m
+[1m[96m6[0m [1m[96m|[0m use futures::future::join_all;
+  [1m[96m|[0m     [1m[93m^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: unused import: `Manager`[0m
+ [1m[96m--> [0msrc\commands.rs:9:24
+  [1m[96m|[0m
+[1m[96m9[0m [1m[96m|[0m use tauri::{AppHandle, Manager, State};
+  [1m[96m|[0m                        [1m[93m^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…        Info File src-tauri\src\commands.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[E0599][0m[1m[97m: no method named `post` found for struct `RequestBuilder` in the current scope[0m
+   [1m[96m--> [0msrc\commands.rs:810:27
+    [1m[96m|[0m
+[1m[96m810[0m [1m[96m|[0m         request = request.post(url).json(body);
+    [1m[96m|[0m                           [1m[91m^^^^[0m [1m[91mmethod not found in `RequestBuilder`[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[E0308][0m[1m[97m: mismatched types[0m
+   [1m[96m--> [0msrc\commands.rs:897:16
+    [1m[96m|[0m
+[1m[96m897[0m [1m[96m|[0m       tasks.push(async move {
+    [1m[96m|[0m [1m[91m ___________[0m[1m[96m----[0m[1m[91m_^[0m
+    [1m[96m|[0m [1m[91m|[0m           [1m[96m|[0m
+    [1m[96m|[0m [1m[91m|[0m           [1m[96marguments to this method are incorrect[0m
+[1m[96m898[0m [1m[96m|[0m [1m[91m|[0m         let started = torr_started;
+[1m[96m899[0m [1m[96m|[0m [1m[91m|[0m         match tokio::time::timeout(Duration::from_secs(4), torrserv::list(&torr_client, &torr_base)).await {
+[1m[96m900[0m [1m[96m|[0m [1m[91m|[0m             Ok(Ok(list)) => HealthItem {
+[1m[96m...[0m   [1m[91m|[0m
+[1m[96m925[0m [1m[96m|[0m [1m[91m|[0m     });
+    [1m[96m|[0m [1m[91m|_____^[0m [1m[91mexpected future, found `async` block[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: expected opaque type `[1m[35mimpl futures::Future<Output = HealthItem>[0m`
+             found `async` block `[1m[35m{async block@src\commands.rs:897:16: 897:26}[0m`
+[1m[92mnote[0m: method defined here
+   [1m[96m--> [0m/rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library\alloc\src\vec\mod.rs:995:11
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[97mSome errors have detailed explanations: E0308, E0599.[0m
+[1m[97mFor more information about an error, try `rustc --explain E0308`.[0m
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[0m: could not compile `xanax-cinema` (bin "xanax-cinema") due to 2 previous errors
+        Info File src-tauri\src\commands.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[E0308][0m[1m[97m: mismatched types[0m
+   [1m[96m--> [0msrc\commands.rs:898:16
+    [1m[96m|[0m
+[1m[96m898[0m [1m[96m|[0m       tasks.push(async move {
+    [1m[96m|[0m [1m[91m ___________[0m[1m[96m----[0m[1m[91m_^[0m
+    [1m[96m|[0m [1m[91m|[0m           [1m[96m|[0m
+    [1m[96m|[0m [1m[91m|[0m           [1m[96marguments to this method are incorrect[0m
+[1m[96m899[0m [1m[96m|[0m [1m[91m|[0m         let started = torr_started;
+[1m[96m900[0m [1m[96m|[0m [1m[91m|[0m         match tokio::time::timeout(Duration::from_secs(4), torrserv::list(&torr_client, &torr_base)).await {
+[1m[96m901[0m [1m[96m|[0m [1m[91m|[0m             Ok(Ok(list)) => HealthItem {
+[1m[96m...[0m   [1m[91m|[0m
+[1m[96m926[0m [1m[96m|[0m [1m[91m|[0m     });
+    [1m[96m|[0m [1m[91m|_____^[0m [1m[91mexpected future, found `async` block[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: expected opaque type `[1m[35mimpl futures::Future<Output = HealthItem>[0m`
+             found `async` block `[1m[35m{async block@src\commands.rs:898:16: 898:26}[0m`
+[1m[92mnote[0m: method defined here
+   [1m[96m--> [0m/rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library\alloc\src\vec\mod.rs:995:11
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[97mFor more information about this error, try `rustc --explain E0308`.[0m
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[0m: could not compile `xanax-cinema` (bin "xanax-cinema") due to 1 previous error
+        Info File src-tauri\src\commands.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[E0308][0m[1m[97m: mismatched types[0m
+   [1m[96m--> [0msrc\commands.rs:899:16
+    [1m[96m|[0m
+[1m[96m899[0m [1m[96m|[0m       tasks.push(async move {
+    [1m[96m|[0m [1m[91m ___________[0m[1m[96m----[0m[1m[91m_^[0m
+    [1m[96m|[0m [1m[91m|[0m           [1m[96m|[0m
+    [1m[96m|[0m [1m[91m|[0m           [1m[96marguments to this method are incorrect[0m
+[1m[96m900[0m [1m[96m|[0m [1m[91m|[0m         let started = torr_started;
+[1m[96m901[0m [1m[96m|[0m [1m[91m|[0m         match tokio::time::timeout(Duration::from_secs(4), torrserv::list(&torr_client, &torr_base)).await {
+[1m[96m902[0m [1m[96m|[0m [1m[91m|[0m             Ok(Ok(list)) => HealthItem {
+[1m[96m...[0m   [1m[91m|[0m
+[1m[96m927[0m [1m[96m|[0m [1m[91m|[0m     });
+    [1m[96m|[0m [1m[91m|_____^[0m [1m[91mexpected `Pin<Box<dyn Future<Output = _> + Send>>`, found `async` block[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m:     expected struct `[1m[35mPin<Box<(dyn futures::Future<Output = HealthItem> + std::marker::Send + 'static)>>[0m`
+            found `async` block `[1m[35m{async block@src\commands.rs:899:16: 899:26}[0m`
+[1m[92mnote[0m: method defined here
+   [1m[96m--> [0m/rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library\alloc\src\vec\mod.rs:995:11
+[1m[96mhelp[0m: you need to pin and box this expression
+    [1m[96m|[0m
+[1m[96m899[0m [92m~ [0m    tasks.push([92mBox::pin([0masync move {
+[1m[96m900[0m [1m[96m|[0m         let started = torr_started;
+[1m[96m...[0m
+[1m[96m926[0m [1m[96m|[0m         }
+[1m[96m927[0m [92m~ [0m    }[92m)[0m);
+    [1m[96m|[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[97mFor more information about this error, try `rustc --explain E0308`.[0m
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[0m: could not compile `xanax-cinema` (bin "xanax-cinema") due to 1 previous error
+        Info File src-tauri\src\commands.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[0m[1m[97m: mismatched closing delimiter: `}`[0m
+   [1m[96m--> [0msrc\commands.rs:899:15
+    [1m[96m|[0m
+[1m[96m855[0m [1m[96m|[0m pub async fn health_check(state: State<'_, AppState>) -> CmdResult<Vec<HealthItem>> {
+    [1m[96m|[0m                                                                                     [1m[96m-[0m [1m[96mclosing delimiter possibly meant for this[0m
+[1m[96m...[0m
+[1m[96m899[0m [1m[96m|[0m     tasks.push(Box::pin(async move {
+    [1m[96m|[0m               [1m[91m^[0m [1m[91munclosed delimiter[0m
+[1m[96m...[0m
+[1m[96m930[0m [1m[96m|[0m }
+    [1m[96m|[0m [1m[91m^[0m [1m[91mmismatched closing delimiter[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[0m: could not compile `xanax-cinema` (bin "xanax-cinema") due to 1 previous error
+        Info File src-tauri\src\commands.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[E0597][0m[1m[97m: `tmdb_url` does not live long enough[0m
+   [1m[96m--> [0msrc\commands.rs:868:57
+    [1m[96m|[0m
+[1m[96m858[0m [1m[96m|[0m     let (tmdb_url, tmdb_bearer) = if tmdb_key.starts_with("eyJ") {
+    [1m[96m|[0m          [1m[96m--------[0m [1m[96mbinding `tmdb_url` declared here[0m
+[1m[96m...[0m
+[1m[96m867[0m [1m[96m|[0m     let mut tasks: Vec<HealthFuture> = vec![
+    [1m[96m|[0m                    [1m[96m-----------------[0m [1m[96mtype annotation requires that `tmdb_url` is borrowed for `'static`[0m
+[1m[96m868[0m [1m[96m|[0m         Box::pin(probe_http(client.clone(), "TMDB API", &tmdb_url, tmdb_bearer.as_deref(), None)),
+    [1m[96m|[0m                                                         [1m[91m^^^^^^^^^[0m [1m[91mborrowed value does not live long enough[0m
+[1m[96m...[0m
+[1m[96m930[0m [1m[96m|[0m }
+    [1m[96m|[0m [1m[96m-[0m [1m[96m`tmdb_url` dropped here while still borrowed[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[E0597][0m[1m[97m: `tmdb_bearer` does not live long enough[0m
+   [1m[96m--> [0msrc\commands.rs:868:68
+    [1m[96m|[0m
+[1m[96m858[0m [1m[96m|[0m     let (tmdb_url, tmdb_bearer) = if tmdb_key.starts_with("eyJ") {
+    [1m[96m|[0m                    [1m[96m-----------[0m [1m[96mbinding `tmdb_bearer` declared here[0m
+[1m[96m...[0m
+[1m[96m867[0m [1m[96m|[0m     let mut tasks: Vec<HealthFuture> = vec![
+    [1m[96m|[0m                    [1m[96m-----------------[0m [1m[96mtype annotation requires that `tmdb_bearer` is borrowed for `'static`[0m
+[1m[96m868[0m [1m[96m|[0m         Box::pin(probe_http(client.clone(), "TMDB API", &tmdb_url, tmdb_bearer.as_deref(), None)),
+    [1m[96m|[0m                                                                    [1m[91m^^^^^^^^^^^[0m [1m[91mborrowed value does not live long enough[0m
+[1m[96m...[0m
+[1m[96m930[0m [1m[96m|[0m }
+    [1m[96m|[0m [1m[96m-[0m [1m[96m`tmdb_bearer` dropped here while still borrowed[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[97mFor more information about this error, try `rustc --explain E0597`.[0m
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[0m: could not compile `xanax-cinema` (bin "xanax-cinema") due to 2 previous errors
+        Info File src-tauri\src\main.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[E0597][0m[1m[97m: `tmdb_url` does not live long enough[0m
+   [1m[96m--> [0msrc\commands.rs:868:57
+    [1m[96m|[0m
+[1m[96m858[0m [1m[96m|[0m     let (tmdb_url, tmdb_bearer) = if tmdb_key.starts_with("eyJ") {
+    [1m[96m|[0m          [1m[96m--------[0m [1m[96mbinding `tmdb_url` declared here[0m
+[1m[96m...[0m
+[1m[96m867[0m [1m[96m|[0m     let mut tasks: Vec<HealthFuture> = vec![
+    [1m[96m|[0m                    [1m[96m-----------------[0m [1m[96mtype annotation requires that `tmdb_url` is borrowed for `'static`[0m
+[1m[96m868[0m [1m[96m|[0m         Box::pin(probe_http(client.clone(), "TMDB API", &tmdb_url, tmdb_bearer.as_deref(), None)),
+    [1m[96m|[0m                                                         [1m[91m^^^^^^^^^[0m [1m[91mborrowed value does not live long enough[0m
+[1m[96m...[0m
+[1m[96m930[0m [1m[96m|[0m }
+    [1m[96m|[0m [1m[96m-[0m [1m[96m`tmdb_url` dropped here while still borrowed[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[E0597][0m[1m[97m: `tmdb_bearer` does not live long enough[0m
+   [1m[96m--> [0msrc\commands.rs:868:68
+    [1m[96m|[0m
+[1m[96m858[0m [1m[96m|[0m     let (tmdb_url, tmdb_bearer) = if tmdb_key.starts_with("eyJ") {
+    [1m[96m|[0m                    [1m[96m-----------[0m [1m[96mbinding `tmdb_bearer` declared here[0m
+[1m[96m...[0m
+[1m[96m867[0m [1m[96m|[0m     let mut tasks: Vec<HealthFuture> = vec![
+    [1m[96m|[0m                    [1m[96m-----------------[0m [1m[96mtype annotation requires that `tmdb_bearer` is borrowed for `'static`[0m
+[1m[96m868[0m [1m[96m|[0m         Box::pin(probe_http(client.clone(), "TMDB API", &tmdb_url, tmdb_bearer.as_deref(), None)),
+    [1m[96m|[0m                                                                    [1m[91m^^^^^^^^^^^[0m [1m[91mborrowed value does not live long enough[0m
+[1m[96m...[0m
+[1m[96m930[0m [1m[96m|[0m }
+    [1m[96m|[0m [1m[96m-[0m [1m[96m`tmdb_bearer` dropped here while still borrowed[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[97mFor more information about this error, try `rustc --explain E0597`.[0m
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[0m: could not compile `xanax-cinema` (bin "xanax-cinema") due to 2 previous errors
+        Info File src-tauri\src\commands.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 22.57s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+[2m05:38:51[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2msrc/lib/types.ts[22m
+[2m05:38:51[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/store/settings.tsx, /src/components/layout/Titlebar.tsx, /src/components/layout/Sidebar.tsx, /src/pages/Settings.tsx, /src/pages/Library.tsx, /src/pages/Home.tsx, /src/pages/Details.tsx, /src/pages/Catalog.tsx, /src/components/player/PlayerSession.tsx, /src/components/details/SourcePanel.tsx[22m
+[2m05:38:57[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m05:38:57[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m05:38:57[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m05:38:57[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerSession.tsx[22m
+[2m05:39:04[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m05:39:04[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m05:39:04[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m05:39:04[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerSession.tsx[22m
+[2m05:39:10[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m05:39:10[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m05:39:45[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m05:39:58[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m05:40:05[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m05:40:05[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m05:40:57[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m05:40:57[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m05:41:10[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m05:41:16[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m05:42:00[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m05:42:00[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m05:42:00[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerSession.tsx[22m
+[2m05:45:48[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/store/settings.tsx, /src/components/layout/Titlebar.tsx, /src/components/layout/Sidebar.tsx, /src/pages/Settings.tsx, /src/pages/Library.tsx, /src/pages/Home.tsx, /src/pages/Details.tsx, /src/pages/Catalog.tsx, /src/components/player/PlayerSession.tsx, /src/components/details/SourcePanel.tsx[22m
+[2m05:45:48[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/store/settings.tsx[22m Could not Fast Refresh ("useSettings" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m05:45:48[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/styles.css, /src/components/layout/Sidebar.tsx, /src/pages/Settings.tsx, /src/pages/Home.tsx, /src/pages/Details.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m05:55:55[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2msrc/lib/api.ts[22m
+        Info File src-tauri\src\providers\mod.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+        Info File src-tauri\src\player\mod.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 9.03s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+[2m05:56:50[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+        Info File src-tauri\src\state.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+        Info File src-tauri\src\providers\eneyida.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 12.12s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+[2m05:59:47[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m05:59:47[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2msrc/lib/types.ts[22m
+[2m06:00:05[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/details/SourcePanel.tsx, /src/styles.css[22m
+[2m06:00:05[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m06:00:14[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m06:00:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m06:01:02[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m06:01:12[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m06:02:09[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m06:02:09[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m06:02:18[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m06:03:03[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+        Info File src-tauri\src\providers\vidsrc.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 23.31s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+[2m06:05:58[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m06:05:58[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m06:05:58[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m06:05:58[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerSession.tsx[22m
+[2m06:06:08[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m06:06:08[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m06:06:08[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerSession.tsx[22m
+[2m06:07:01[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:07:01[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:07:10[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:08:13[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m06:08:13[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ui/GlassSelect.tsx, /src/styles.css[22m
+[2m06:08:14[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ui/GlassSelect.tsx, /src/styles.css[22m
+[2m06:08:53[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m06:08:53[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m06:08:53[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m06:08:53[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerSession.tsx[22m
+[2m06:09:28[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:09:28[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m06:09:28[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:10:14[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:10:14[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:10:42[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:10:42[22m [31m[1m[vite][22m[39m [31mInternal server error: D:\XANAXcinema\src\components\player\PlayerSession.tsx: Unterminated JSX contents. (1322:17)
+
+[0m [90m 1320 |[31m         onFullscreen[33m=[31m{() [33m=>[31m [36mvoid[31m toggleFullscreen()}
+ [90m 1321 |[31m       [33m/[31m[33m>[31m
+[31m[1m>[22m[31m[90m 1322 |[31m     [33m<[31m[33m/[31m[33mmotion[31m[33m.[31mdiv[33m>[31m
+ [90m      |[31m                  [31m[1m^[22m[31m
+ [90m 1323 |[31m   )[33m;[31m
+ [90m 1324 |[31m }
+ [90m 1325 |[31m[0m[39m
+  Plugin: [35mvite:react-babel[39m
+  File: [36mD:/XANAXcinema/src/components/player/PlayerSession.tsx[39m:1322:17
+[33m  1320|          onFullscreen={() => void toggleFullscreen()}
+  1321|        />
+  1322|      </motion.div>
+     |                   ^
+  1323|    );
+  1324|  }[39m
+      at constructor (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:369:19)
+      at TypeScriptParserMixin.raise (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6613:19)
+      at TypeScriptParserMixin.jsxReadToken (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4465:20)
+      at TypeScriptParserMixin.getTokenFromCode (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4791:12)
+      at TypeScriptParserMixin.getTokenFromCode (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14044:11)
+      at TypeScriptParserMixin.nextToken (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:5764:10)
+      at TypeScriptParserMixin.next (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:5672:10)
+      at TypeScriptParserMixin.eat (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:5676:12)
+      at TypeScriptParserMixin.expect (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6952:15)
+      at TypeScriptParserMixin.jsxParseClosingElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4697:10)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4712:37)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7865:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:39
+      at TypeScriptParserMixin.tryParse (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6979:20)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:18)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseMaybeAssignAllowIn (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:17)
+      at TypeScriptParserMixin.parseMaybeAssignAllowInOrVoidPattern (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9493:17)
+      at TypeScriptParserMixin.parseParenAndDistinguishExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8669:28)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8323:23)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4781:20)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7865:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13823:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at TypeScriptParserMixin.parseExpressionBase (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7738:23)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9421:16)
+      at TypeScriptParserMixin.parseExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:17)
+[2m06:10:42[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+        Info File src-tauri\capabilities\default.json changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+        Info File src-tauri\src\player\mod.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 514/516: xanax-c…[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[E0433][0m[1m[97m: cannot find `WebviewWindowUrl` in `tauri`[0m
+   [1m[96m--> [0msrc\player\mod.rs:487:16
+    [1m[96m|[0m
+[1m[96m487[0m [1m[96m|[0m         tauri::WebviewWindowUrl::App("index.html#/player-overlay".into()),
+    [1m[96m|[0m                [1m[91m^^^^^^^^^^^^^^^^[0m [1m[91mcould not find `WebviewWindowUrl` in `tauri`[0m
+    [1m[96m|[0m
+[1m[96mhelp[0m: a struct with a similar name exists
+    [1m[96m|[0m
+[1m[96m487[0m [91m- [0m        tauri::[91mWebviewWindowUrl[0m::App("index.html#/player-overlay".into()),
+[1m[96m487[0m [92m+ [0m        tauri::[92mWebviewWindow[0m::App("index.html#/player-overlay".into()),
+    [1m[96m|[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[97mFor more information about this error, try `rustc --explain E0433`.[0m
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[91merror[0m: could not compile `xanax-cinema` (bin "xanax-cinema") due to 1 previous error
+[2m06:13:58[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/styles.css[22m
+[2m06:14:10[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:14:10[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:14:20[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+        Info File src-tauri\src\player\mod.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 12.23s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+[2m06:15:31[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32m✨ new dependencies optimized: [33m@tauri-apps/api/event, @tauri-apps/api/window, @tauri-apps/api/webviewWindow[32m[39m
+[2m06:15:31[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32m✨ optimized dependencies changed. reloading[39m
+[2m06:17:03[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:17:03[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m

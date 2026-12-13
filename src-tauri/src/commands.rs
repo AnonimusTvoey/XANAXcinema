@@ -1,0 +1,1036 @@
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use futures::future::join_all;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager, State};
+
+use crate::api::tmdb::{DiscoveryQuery, Episode, PageResult, TitleDetails};
+use crate::db::library::{LibraryEntry, LibraryInput, LibraryStats};
+use crate::db::progress::{ProgressEntry, ProgressInput};
+use crate::player::{Bounds, LoadRequest, MpvAvailability, PlayerState};
+use crate::providers::{
+    torrserv::{self, TorrentInfo},
+    ProviderInfo, ProviderStatus, SearchQuery, StreamLink, Translation,
+};
+use crate::state::AppState;
+
+type CmdResult<T> = Result<T, String>;
+
+fn err(error: impl std::fmt::Display) -> String {
+    error.to_string()
+}
+
+/* ------------------------------------------------------------------ window */
+
+#[tauri::command]
+pub fn win_minimize(window: tauri::WebviewWindow) -> CmdResult<()> {
+    window.minimize().map_err(err)
+}
+
+#[tauri::command]
+pub fn win_toggle_maximize(window: tauri::WebviewWindow) -> CmdResult<bool> {
+    if window.is_maximized().map_err(err)? {
+        window.unmaximize().map_err(err)?;
+        Ok(false)
+    } else {
+        window.maximize().map_err(err)?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+pub fn win_close(window: tauri::WebviewWindow) -> CmdResult<()> {
+    window.close().map_err(err)
+}
+
+#[tauri::command]
+pub fn win_set_fullscreen(window: tauri::WebviewWindow, fullscreen: bool) -> CmdResult<()> {
+    window.set_fullscreen(fullscreen).map_err(err)?;
+    // Fullscreen must be truly edge-to-edge: the app's DWM rounded-corner
+    // preference and window shadow both survive into fullscreen on
+    // Windows 11 and draw a visible frame around the video. Drop them
+    // while fullscreen and restore the rounded look on exit.
+    let _ = window.set_shadow(!fullscreen);
+    #[cfg(windows)]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows_sys::Win32::Foundation::HWND;
+        use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+        if let Ok(handle) = window.window_handle() {
+            if let RawWindowHandle::Win32(win32) = handle.as_raw() {
+                // 1 = DWMWCP_DONOTROUND, 2 = DWMWCP_ROUND (app default)
+                let preference: i32 = if fullscreen { 1 } else { 2 };
+                unsafe {
+                    let _ = DwmSetWindowAttribute(
+                        win32.hwnd.get() as HWND,
+                        33,
+                        &preference as *const i32 as *const std::ffi::c_void,
+                        std::mem::size_of::<i32>() as u32,
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn win_is_maximized(window: tauri::WebviewWindow) -> CmdResult<bool> {
+    window.is_maximized().map_err(err)
+}
+
+#[tauri::command]
+pub fn app_quit(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    state.quitting.store(true, Ordering::SeqCst);
+    state.mpv.shutdown();
+    app.exit(0);
+    Ok(())
+}
+
+/* ---------------------------------------------------------------- settings */
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    version: String,
+    identifier: String,
+    data_dir: String,
+    cache_dir: String,
+    mpv: MpvAvailability,
+    providers: Vec<ProviderInfo>,
+    platform: String,
+}
+
+#[tauri::command]
+pub fn settings_all(state: State<'_, AppState>) -> HashMap<String, String> {
+    state.settings_snapshot()
+}
+
+#[tauri::command]
+pub async fn settings_set(state: State<'_, AppState>, key: String, value: String) -> CmdResult<()> {
+    state.set_setting(&key, &value).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn settings_set_many(
+    state: State<'_, AppState>,
+    values: HashMap<String, String>,
+) -> CmdResult<()> {
+    state.set_settings(values).await.map_err(err)
+}
+
+#[tauri::command]
+pub fn app_info(app: AppHandle, state: State<'_, AppState>) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+        identifier: app.config().identifier.clone(),
+        data_dir: state.paths.data.display().to_string(),
+        cache_dir: state.paths.cache.display().to_string(),
+        mpv: crate::player::probe(&app),
+        providers: state.providers.infos(&state.settings_snapshot()),
+        platform: std::env::consts::OS.to_string(),
+    }
+}
+
+#[tauri::command]
+pub async fn tmdb_test(
+    state: State<'_, AppState>,
+    key: Option<String>,
+) -> CmdResult<String> {
+    let key = key
+        .filter(|key| !key.trim().is_empty())
+        .unwrap_or_else(|| state.setting("tmdb_key"));
+    if key.trim().is_empty() {
+        return Err("Ключ TMDB пуст".into());
+    }
+    crate::api::tmdb::test_key(state.http_client(), key.trim())
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn torr_test(state: State<'_, AppState>, url: Option<String>) -> CmdResult<String> {
+    let base = url
+        .filter(|url| !url.trim().is_empty())
+        .unwrap_or_else(|| state.setting_or("torrserver_url", "http://127.0.0.1:8090"));
+    let count = torrserv::test(&state.http_client(), base.trim().trim_end_matches('/'))
+        .await
+        .map_err(err)?;
+    Ok(format!("TorrServer доступен • {count} торрентов"))
+}
+
+#[tauri::command]
+pub fn provider_list(state: State<'_, AppState>) -> Vec<ProviderInfo> {
+    state.providers.infos(&state.settings_snapshot())
+}
+
+/* -------------------------------------------------------------------- TMDB */
+
+#[tauri::command]
+pub async fn tmdb_home(state: State<'_, AppState>) -> CmdResult<crate::api::tmdb::HomeFeed> {
+    state.tmdb().home().await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn tmdb_discover(
+    state: State<'_, AppState>,
+    payload: DiscoveryQuery,
+) -> CmdResult<PageResult> {
+    state.tmdb().discover(&payload).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn tmdb_trending(
+    state: State<'_, AppState>,
+    window: Option<String>,
+) -> CmdResult<Vec<crate::api::tmdb::MediaItem>> {
+    state
+        .tmdb()
+        .trending(window.as_deref().unwrap_or("week"))
+        .await
+        .map_err(err)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DetailsRequest {
+    pub media_type: String,
+    pub id: i64,
+}
+
+#[tauri::command]
+pub async fn tmdb_details(
+    state: State<'_, AppState>,
+    payload: DetailsRequest,
+) -> CmdResult<TitleDetails> {
+    state
+        .tmdb()
+        .details(&payload.media_type, payload.id)
+        .await
+        .map_err(err)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeasonRequest {
+    pub tv_id: i64,
+    pub season: i64,
+}
+
+#[tauri::command]
+pub async fn tmdb_season(
+    state: State<'_, AppState>,
+    payload: SeasonRequest,
+) -> CmdResult<Vec<Episode>> {
+    state
+        .tmdb()
+        .season(payload.tv_id, payload.season)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn tmdb_genres(
+    state: State<'_, AppState>,
+    media_type: Option<String>,
+) -> CmdResult<Vec<Value>> {
+    state
+        .tmdb()
+        .genres(media_type.as_deref().unwrap_or("movie"))
+        .await
+        .map_err(err)
+}
+
+/* --------------------------------------------------------------- providers */
+
+#[tauri::command]
+pub async fn provider_search(
+    state: State<'_, AppState>,
+    payload: SearchQuery,
+) -> CmdResult<Vec<ProviderStatus>> {
+    let ctx = state.provider_ctx();
+    Ok(state.providers.search_all(&ctx, &payload).await)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceRef {
+    pub provider: String,
+    pub url: String,
+}
+
+#[tauri::command]
+pub async fn provider_translations(
+    state: State<'_, AppState>,
+    payload: SourceRef,
+) -> CmdResult<Vec<Translation>> {
+    let provider = state
+        .providers
+        .get(&payload.provider)
+        .ok_or_else(|| format!("Неизвестный источник: {}", payload.provider))?;
+    let ctx = state.provider_ctx();
+    provider
+        .translations(&ctx, &payload.url)
+        .await
+        .map_err(|error| crate::providers::friendly_error(&error.to_string()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamsRequest {
+    pub provider: String,
+    pub url: String,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+}
+
+#[tauri::command]
+pub async fn provider_streams(
+    state: State<'_, AppState>,
+    payload: StreamsRequest,
+) -> CmdResult<Vec<StreamLink>> {
+    let provider = state
+        .providers
+        .get(&payload.provider)
+        .ok_or_else(|| format!("Неизвестный источник: {}", payload.provider))?;
+    let ctx = state.provider_ctx();
+    let streams = provider
+        .streams(&ctx, &payload.url, payload.season, payload.episode)
+        .await
+        .map_err(|error| crate::providers::friendly_error(&error.to_string()))?;
+    let streams =
+        crate::providers::filter_streams_for_episode(streams, payload.season, payload.episode);
+    if streams.is_empty() {
+        return Err("Источник не вернул ни одного потока".into());
+    }
+    Ok(streams)
+}
+
+/* -------------------------------------------------------------------- Torr */
+
+#[tauri::command]
+pub async fn torr_list(
+    state: State<'_, AppState>,
+    url: Option<String>,
+) -> CmdResult<Vec<TorrentInfo>> {
+    let base = url
+        .filter(|url| !url.trim().is_empty())
+        .unwrap_or_else(|| state.setting_or("torrserver_url", "http://127.0.0.1:8090"));
+    torrserv::list(&state.http_client(), base.trim().trim_end_matches('/'))
+        .await
+        .map_err(err)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TorrentAddRequest {
+    pub link: String,
+    pub url: Option<String>,
+}
+
+#[tauri::command]
+pub async fn torr_add(
+    state: State<'_, AppState>,
+    payload: TorrentAddRequest,
+) -> CmdResult<Value> {
+    let base = payload
+        .url
+        .filter(|url| !url.trim().is_empty())
+        .unwrap_or_else(|| state.setting_or("torrserver_url", "http://127.0.0.1:8090"));
+    let base = base.trim().trim_end_matches('/').to_string();
+    let link = payload.link.trim().to_string();
+    if !link.starts_with("magnet:") && !link.starts_with("http") {
+        return Err("Ожидается magnet-ссылка или HTTP-ссылка на торрент".into());
+    }
+    let value = torrserv::add(&state.http_client(), &base, &link)
+        .await
+        .map_err(err)?;
+
+    let mut hash = value
+        .get("hash")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            value
+                .get("torrent")
+                .and_then(|t| t.get("hash"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+
+    if hash.is_none() {
+        // TorrServer does not always return a hash; poll the list once metadata starts loading.
+        for _ in 0..8 {
+            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+            if let Ok(list) = torrserv::list(&state.http_client(), &base).await {
+                let needle = link
+                    .split("btih:")
+                    .nth(1)
+                    .and_then(|rest| rest.split('&').next())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if let Some(found) = list.into_iter().find(|torrent| {
+                    !needle.is_empty() && torrent.hash.to_ascii_lowercase() == needle
+                }) {
+                    hash = Some(found.hash);
+                    break;
+                }
+            }
+        }
+    }
+
+    Ok(json!({ "hash": hash, "response": value }))
+}
+
+#[tauri::command]
+pub async fn torr_stream(
+    state: State<'_, AppState>,
+    hash: String,
+    file_id: Option<i64>,
+) -> CmdResult<String> {
+    let base = state
+        .setting_or("torrserver_url", "http://127.0.0.1:8090")
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    let base = base.trim();
+    let url = match file_id {
+        Some(id) => format!("{base}/stream/{hash}/{id}?play"),
+        None => format!("{base}/stream/{hash}?play"),
+    };
+    Ok(url)
+}
+
+/* ---------------------------------------------------------------- library */
+
+#[tauri::command]
+pub async fn library_list(
+    state: State<'_, AppState>,
+    status: Option<String>,
+    favorites: Option<bool>,
+) -> CmdResult<Vec<LibraryEntry>> {
+    crate::db::library::list(
+        &state.db,
+        status.as_deref().filter(|status| *status != "all"),
+        favorites.unwrap_or(false),
+    )
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+pub async fn library_get(
+    state: State<'_, AppState>,
+    tmdb_id: i64,
+    media_type: String,
+) -> CmdResult<Option<LibraryEntry>> {
+    crate::db::library::get(&state.db, tmdb_id, &media_type)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn library_upsert(
+    state: State<'_, AppState>,
+    payload: LibraryInput,
+) -> CmdResult<LibraryEntry> {
+    crate::db::library::upsert(&state.db, &payload)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn library_remove(
+    state: State<'_, AppState>,
+    tmdb_id: i64,
+    media_type: String,
+) -> CmdResult<()> {
+    crate::db::library::remove(&state.db, tmdb_id, &media_type)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn library_stats(state: State<'_, AppState>) -> CmdResult<LibraryStats> {
+    crate::db::library::stats(&state.db).await.map_err(err)
+}
+
+/* --------------------------------------------------------------- progress */
+
+#[tauri::command]
+pub async fn progress_upsert(
+    state: State<'_, AppState>,
+    payload: ProgressInput,
+) -> CmdResult<()> {
+    crate::db::progress::upsert(&state.db, &payload)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn progress_continue(state: State<'_, AppState>) -> CmdResult<Vec<ProgressEntry>> {
+    crate::db::progress::continue_watching(&state.db, 24)
+        .await
+        .map_err(err)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressKey {
+    pub tmdb_id: i64,
+    pub media_type: String,
+    pub season: Option<i64>,
+    pub episode: Option<i64>,
+}
+
+#[tauri::command]
+pub async fn progress_get(
+    state: State<'_, AppState>,
+    payload: ProgressKey,
+) -> CmdResult<Option<ProgressEntry>> {
+    crate::db::progress::get(
+        &state.db,
+        payload.tmdb_id,
+        &payload.media_type,
+        payload.season.unwrap_or(0),
+        payload.episode.unwrap_or(0),
+    )
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+pub async fn progress_for_title(
+    state: State<'_, AppState>,
+    payload: ProgressKey,
+) -> CmdResult<Vec<ProgressEntry>> {
+    crate::db::progress::for_title(&state.db, payload.tmdb_id, &payload.media_type)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn progress_remove(
+    state: State<'_, AppState>,
+    tmdb_id: i64,
+    media_type: String,
+) -> CmdResult<()> {
+    crate::db::progress::remove(&state.db, tmdb_id, &media_type)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn history_clear(state: State<'_, AppState>) -> CmdResult<()> {
+    crate::db::progress::clear_all(&state.db).await.map_err(err)
+}
+
+/* ----------------------------------------------------------------- player */
+
+#[tauri::command]
+pub fn player_probe(app: AppHandle) -> MpvAvailability {
+    crate::player::probe(&app)
+}
+
+#[tauri::command]
+pub async fn player_init(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    bounds: Bounds,
+) -> CmdResult<MpvAvailability> {
+    state
+        .mpv
+        .init(&app, &bounds, &state.settings_snapshot())
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn player_destroy(app: AppHandle, state: State<'_, AppState>) {
+    state.mpv.destroy(&app);
+}
+
+#[tauri::command]
+pub fn player_load(state: State<'_, AppState>, payload: LoadRequest) -> CmdResult<()> {
+    state.mpv.load(&payload).map_err(err)
+}
+
+#[tauri::command]
+pub fn player_pause(state: State<'_, AppState>, paused: bool) -> CmdResult<()> {
+    state
+        .mpv
+        .set_property_str("pause", if paused { "yes" } else { "no" })
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn player_toggle_pause(state: State<'_, AppState>) -> CmdResult<bool> {
+    let current = state.mpv.current_state().map_err(err)?;
+    let next = !current.paused;
+    state
+        .mpv
+        .set_property_str("pause", if next { "yes" } else { "no" })
+        .map_err(err)?;
+    Ok(next)
+}
+
+#[tauri::command]
+pub fn player_seek(state: State<'_, AppState>, seconds: f64) -> CmdResult<()> {
+    state
+        .mpv
+        .command(&[
+            "seek".to_string(),
+            format!("{:.3}", seconds.max(0.0)),
+            "absolute+exact".to_string(),
+        ])
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn player_volume(state: State<'_, AppState>, volume: f64) -> CmdResult<()> {
+    state
+        .mpv
+        .set_property_str("volume", &format!("{:.1}", volume.clamp(0.0, 130.0)))
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn player_mute(state: State<'_, AppState>, muted: bool) -> CmdResult<()> {
+    state
+        .mpv
+        .set_property_str("mute", if muted { "yes" } else { "no" })
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn player_speed(state: State<'_, AppState>, speed: f64) -> CmdResult<()> {
+    state
+        .mpv
+        .set_property_str("speed", &format!("{:.2}", speed.clamp(0.25, 4.0)))
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn player_track(state: State<'_, AppState>, kind: String, id: i64) -> CmdResult<()> {
+    if kind != "audio" && kind != "sub" {
+        return Err("kind должен быть audio или sub".into());
+    }
+    let value = if id <= 0 { "no".to_string() } else { id.to_string() };
+    state
+        .mpv
+        .command(&["set".to_string(), kind, value])
+        .map_err(err)
+}
+
+#[tauri::command]
+pub fn player_set_bounds(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    bounds: Bounds,
+) -> CmdResult<()> {
+    state.mpv.set_bounds(&app, bounds).map_err(err)
+}
+
+#[tauri::command]
+pub fn player_state(state: State<'_, AppState>) -> CmdResult<PlayerState> {
+    state.mpv.current_state().map_err(err)
+}
+
+#[tauri::command]
+pub fn player_stop(state: State<'_, AppState>) -> CmdResult<()> {
+    state
+        .mpv
+        .command(&["stop".to_string()])
+        .map_err(err)
+}
+
+/* ---------------------------------------------------------- smart player extras */
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkipInterval {
+    pub kind: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkipRequest {
+    pub title: String,
+    pub original_title: Option<String>,
+    pub episode: u32,
+    pub duration: Option<f64>,
+}
+
+async fn anilist_mal_id(client: &reqwest::Client, title: &str) -> Option<i64> {
+    let response = client
+        .post("https://graphql.anilist.co")
+        .json(&json!({
+            "query": "query($s:String){Media(search:$s,type:ANIME){idMal}}",
+            "variables": { "s": title }
+        }))
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await
+        .ok()?;
+    let value: Value = response.json().await.ok()?;
+    value.pointer("/data/Media/idMal").and_then(Value::as_i64)
+}
+
+/// AniSkip opening/ending intervals for an anime episode (best-effort):
+/// resolve the title to a MyAnimeList id via AniList, then query AniSkip.
+/// Any failure yields an empty list — the skip button simply never appears.
+#[tauri::command]
+pub async fn skip_times(state: State<'_, AppState>, payload: SkipRequest) -> CmdResult<Vec<SkipInterval>> {
+    let client = state.http_client();
+    let mut mal_id = anilist_mal_id(&client, payload.title.trim()).await;
+    if mal_id.is_none() {
+        if let Some(original) = payload.original_title.as_deref() {
+            mal_id = anilist_mal_id(&client, original.trim()).await;
+        }
+    }
+    let Some(mal_id) = mal_id else {
+        return Ok(Vec::new());
+    };
+    let length = payload.duration.unwrap_or(0.0).ceil() as i64;
+    let url = format!(
+        "https://api.aniskip.com/v2/skip-times/{mal_id}/{}?types%5B%5D=op&types%5B%5D=ed&episodeLength={length}",
+        payload.episode
+    );
+    let Ok(value) = crate::providers::util::fetch_json(&client, &url, None).await else {
+        return Ok(Vec::new());
+    };
+    let mut intervals = Vec::new();
+    if let Some(results) = value.get("results").and_then(Value::as_array) {
+        for item in results {
+            let kind = item
+                .get("skipType")
+                .and_then(Value::as_str)
+                .unwrap_or("op")
+                .to_string();
+            let get_f64 = |key: &str| {
+                item.pointer(&format!("/interval/{key}"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0)
+            };
+            let start = get_f64("startTime");
+            let end = get_f64("endTime");
+            if end > start {
+                intervals.push(SkipInterval { kind, start, end });
+            }
+        }
+    }
+    Ok(intervals)
+}
+
+#[tauri::command]
+pub fn player_upscale(app: AppHandle, state: State<'_, AppState>, mode: String) -> CmdResult<String> {
+    let mpv = &state.mpv;
+    let set = |key: &str, value: &str| mpv.set_property_str(key, value);
+    match mode.as_str() {
+        "off" => {
+            let _ = set("scale", "bicubic");
+            let _ = set("cscale", "bicubic");
+            let _ = set("dscale", "bicubic");
+            let _ = set("tscale", "bicubic");
+            let _ = set("deband", "no");
+            let _ = set("interpolation", "no");
+            let _ = set("video-sync", "audio");
+            let _ = set("vf", "");
+            let _ = set("glsl-shaders", "");
+            Ok("Масштаб по умолчанию".to_string())
+        }
+        "enhanced" | "fsr" => {
+            let (scale, unsharp, label) = if mode == "fsr" {
+                (
+                    "ewa_lanczos",
+                    "unsharp=luma_msize_x=7:luma_msize_y=7:luma_amount=0.9:chroma_msize_x=5:chroma_msize_y=5:chroma_amount=0.7",
+                    "FSR-стиль: ewa_lanczos + unsharp + интерполяция + deband",
+                )
+            } else {
+                (
+                    "ewa_lanczossharp",
+                    "unsharp=luma_msize_x=7:luma_msize_y=7:luma_amount=1.4:chroma_msize_x=5:chroma_msize_y=5:chroma_amount=1.0",
+                    "Улучшение: ewa_lanczossharp + unsharp + интерполяция + deband",
+                )
+            };
+            set("scale", scale).map_err(err)?;
+            let _ = set("cscale", scale);
+            let _ = set("tscale", scale);
+            let _ = set("dscale", "mitchell");
+            let _ = set("deband", "yes");
+            let _ = set("deband-iterations", "4");
+            let _ = set("deband-threshold", "4");
+            let _ = set("interpolation", "yes");
+            let _ = set("video-sync", "display-resample");
+            let _ = set("vf", unsharp);
+            let _ = set("glsl-shaders", "");
+            Ok(label.to_string())
+        }
+        "anime4k" => {
+            let mut dirs = Vec::new();
+            if let Ok(resource) = app.path().resource_dir() {
+                dirs.push(resource.join("anime4k"));
+            }
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(dir) = exe.parent() {
+                    dirs.push(dir.join("anime4k"));
+                    dirs.push(dir.join("resources").join("anime4k"));
+                }
+            }
+            if let Ok(cwd) = std::env::current_dir() {
+                dirs.push(cwd.join("src-tauri").join("resources").join("anime4k"));
+            }
+            let mut shaders: Vec<String> = Vec::new();
+            for dir in dirs {
+                if let Ok(entries) = std::fs::read_dir(&dir) {
+                    for entry in entries.flatten().map(|e| e.path()) {
+                        if entry.extension().and_then(|ext| ext.to_str()) == Some("glsl") {
+                            shaders.push(entry.display().to_string());
+                        }
+                    }
+                }
+                if !shaders.is_empty() {
+                    break;
+                }
+            }
+            shaders.sort();
+            if shaders.is_empty() {
+                let _ = set("scale", "ewa_lanczossharp");
+                let _ = set("cscale", "ewa_lanczossharp");
+                let _ = set("tscale", "ewa_lanczossharp");
+                let _ = set("dscale", "mitchell");
+                let _ = set("deband", "yes");
+                let _ = set("deband-iterations", "4");
+                let _ = set("deband-threshold", "4");
+                let _ = set("interpolation", "yes");
+                let _ = set("video-sync", "display-resample");
+                let _ = set(
+                    "vf",
+                    "unsharp=luma_msize_x=7:luma_msize_y=7:luma_amount=1.4:chroma_msize_x=5:chroma_msize_y=5:chroma_amount=1.0",
+                );
+                return Ok(
+                    "Шейдеры Anime4K не найдены (положите .glsl в resources/anime4k) — включён улучшенный масштаб"
+                        .to_string(),
+                );
+            }
+            let _ = set("tscale", "ewa_lanczossharp");
+            let _ = set("interpolation", "yes");
+            let _ = set("video-sync", "display-resample");
+            let _ = set("vf", "");
+            set("glsl-shaders", &shaders.join(";")).map_err(err)?;
+            Ok(format!("Anime4K: загружено шейдеров — {}", shaders.len()))
+        }
+        _ => Err("Неизвестный режим масштабирования".into()),
+    }
+}
+
+#[tauri::command]
+pub fn player_night(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> {
+    let value = if enabled {
+        // Night listening: reference-level loudness (-23 LUFS) with a
+        // compressed range, so quiet dialogue comes forward without the
+        // overall level jumping up like a plain volume boost.
+        "lavfi=[loudnorm=I=-23:TP=-2:LRA=7]"
+    } else {
+        ""
+    };
+    state.mpv.set_property_str("af", value).map_err(err)
+}
+
+/* ----------------------------------------------------------------- health ---------------------------------------------- */
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthItem {
+    pub name: String,
+    pub url: String,
+    pub status: Option<u16>,
+    pub ok: bool,
+    pub ms: u128,
+    pub detail: String,
+}
+
+async fn probe_http(
+    client: reqwest::Client,
+    name: &str,
+    url: &str,
+    bearer: Option<&str>,
+    post_body: Option<Value>,
+) -> HealthItem {
+    let started = Instant::now();
+    let mut request = if let Some(body) = &post_body {
+        client.post(url).json(body)
+    } else {
+        client.get(url)
+    };
+    if let Some(token) = bearer {
+        request = request.bearer_auth(token);
+    }
+    let outcome = tokio::time::timeout(Duration::from_secs(7), request.send()).await;
+    let ms = started.elapsed().as_millis();
+    match outcome {
+        Ok(Ok(response)) => {
+            let status = response.status().as_u16();
+            let detail = match status {
+                200..=299 => "OK".to_string(),
+                401 | 403 => "Отвечает, нужен ключ/доступ".to_string(),
+                _ => format!("HTTP {status}"),
+            };
+            HealthItem {
+                name: name.to_string(),
+                url: url.to_string(),
+                status: Some(status),
+                ok: status < 400,
+                ms,
+                detail,
+            }
+        }
+        Ok(Err(error)) => HealthItem {
+            name: name.to_string(),
+            url: url.to_string(),
+            status: None,
+            ok: false,
+            ms,
+            detail: format!("Недоступен: {error}"),
+        },
+        Err(_) => HealthItem {
+            name: name.to_string(),
+            url: url.to_string(),
+            status: None,
+            ok: false,
+            ms,
+            detail: "Таймаут 7 секунд".to_string(),
+        },
+    }
+}
+
+/// Pre-flight availability check from this machine: keyless metadata APIs
+/// plus the already-integrated providers. No third-party bypassing —
+/// Cloudflare 403 is reported as-is.
+#[tauri::command]
+pub async fn health_check(state: State<'_, AppState>) -> CmdResult<Vec<HealthItem>> {
+    let client = state.http_client();
+    let tmdb_key = state.setting("tmdb_key");
+    let (tmdb_url, tmdb_bearer) = if tmdb_key.starts_with("eyJ") {
+        ("https://api.themoviedb.org/3/configuration".to_string(), Some(tmdb_key.clone()))
+    } else if tmdb_key.is_empty() {
+        ("https://api.themoviedb.org/3/configuration".to_string(), None)
+    } else {
+        (format!("https://api.themoviedb.org/3/configuration?api_key={tmdb_key}"), None)
+    };
+
+    type HealthFuture<'a> =
+        std::pin::Pin<Box<dyn std::future::Future<Output = HealthItem> + Send + 'a>>;
+    let mut tasks: Vec<HealthFuture<'_>> = vec![
+        Box::pin(probe_http(client.clone(), "TMDB API", &tmdb_url, tmdb_bearer.as_deref(), None)),
+        Box::pin(probe_http(client.clone(), "TVmaze API", "https://api.tvmaze.com/search/shows?q=test", None, None)),
+        Box::pin(probe_http(
+            client.clone(),
+            "AniList GraphQL",
+            "https://graphql.anilist.co",
+            None,
+            Some(json!({"query": "query{Media(search:\"Naruto\",type:ANIME){idMal}}"})),
+        )),
+        Box::pin(probe_http(
+            client.clone(),
+            "AniSkip API",
+            "https://api.aniskip.com/v2/skip-times/1/1?types%5B%5D=op&types%5B%5D=ed&episodeLength=0",
+            None,
+            None,
+        )),
+        Box::pin(probe_http(client.clone(), "Shikimori API", "https://shikimori.one/api/animes?limit=1", None, None)),
+        Box::pin(probe_http(client.clone(), "Eneyida", "https://eneyida.tv/", None, None)),
+        Box::pin(probe_http(client.clone(), "UAKino", "https://uakino.best/", None, None)),
+        Box::pin(probe_http(client.clone(), "VidSrc embed", "https://vidsrc.to/embed/movie/969681", None, None)),
+        Box::pin(probe_http(client.clone(), "Kodik API", "https://kodik-api.com/search", None, None)),
+    ];
+
+    let torr_started = Instant::now();
+    let torr_base = state
+        .setting_or("torrserver_url", "http://127.0.0.1:8090")
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    let torr_client = client.clone();
+    let torr_url = format!("{torr_base}/torrents");
+    tasks.push(Box::pin(async move {
+        let started = torr_started;
+        match tokio::time::timeout(Duration::from_secs(4), torrserv::list(&torr_client, &torr_base)).await {
+            Ok(Ok(list)) => HealthItem {
+                name: "TorrServer (локальный)".to_string(),
+                url: torr_url,
+                status: Some(200),
+                ok: true,
+                ms: started.elapsed().as_millis(),
+                detail: format!("Доступен, торрентов: {}", list.len()),
+            },
+            Ok(Err(error)) => HealthItem {
+                name: "TorrServer (локальный)".to_string(),
+                url: torr_url,
+                status: None,
+                ok: false,
+                ms: started.elapsed().as_millis(),
+                detail: format!("Не запущен или недоступен: {error}"),
+            },
+            Err(_) => HealthItem {
+                name: "TorrServer (локальный)".to_string(),
+                url: torr_url,
+                status: None,
+                ok: false,
+                ms: started.elapsed().as_millis(),
+                detail: "Таймаут 4 секунды".to_string(),
+            },
+        }
+    }));
+
+    Ok(join_all(tasks).await)
+}
+
+/* ------------------------------------------------------------------ cache */
+
+fn dir_size(path: &Path) -> u64 {
+    let mut total = 0;
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(dir) else { continue };
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                stack.push(entry.path());
+            } else {
+                total += meta.len();
+            }
+        }
+    }
+    total
+}
+
+#[tauri::command]
+pub fn cache_size(state: State<'_, AppState>) -> u64 {
+    dir_size(&state.paths.cache)
+}
+
+#[tauri::command]
+pub fn cache_clear(state: State<'_, AppState>) -> CmdResult<u64> {
+    let mut removed = 0;
+    let Ok(entries) = std::fs::read_dir(&state.paths.cache) else {
+        return Ok(0);
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.is_dir() {
+            if std::fs::remove_dir_all(&path).is_ok() {
+                removed += 1;
+            }
+        } else if std::fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}

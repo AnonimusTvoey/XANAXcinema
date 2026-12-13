@@ -1,0 +1,112 @@
+     Running BeforeDevCommand (`npm run dev`)
+
+> xanax-cinema@1.0.0 dev
+> vite --port 1420 --strictPort
+
+
+  [32m[1mVITE[22m v6.4.6[39m  [2mready in [0m[1m346[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m1420[22m/[39m
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+        Info Watching D:\XANAXcinema\src-tauri for changes...
+[1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 0.79s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+        Info File src-tauri\src\player\mod.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 9.83s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`

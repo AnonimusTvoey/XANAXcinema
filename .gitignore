@@ -1,0 +1,18 @@
+# dependencies
+node_modules
+
+# build output
+dist
+src-tauri/target
+
+# local runtime / media
+src-tauri/libmpv-2.dll
+src-tauri/resources/libmpv-2.dll
+tools/mpv
+dev.log
+
+# os / editor
+.DS_Store
+Thumbs.db
+.vscode
+.idea

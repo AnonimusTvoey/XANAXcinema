@@ -1,0 +1,1044 @@
+     Running BeforeDevCommand (`npm run dev`)
+
+> xanax-cinema@1.0.0 dev
+> vite --port 1420 --strictPort
+
+
+  [32m[1mVITE[22m v6.4.6[39m  [2mready in [0m[1m295[22m[2m[0m ms[22m
+
+  [32m➜[39m  [1mLocal[22m:   [36mhttp://localhost:[1m1420[22m/[39m
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+        Info Watching D:\XANAXcinema\src-tauri for changes...
+[1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 0.75s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+[2m06:43:18[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerOverlayDock.tsx, /src/styles.css[22m
+[2m06:44:24[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/layout/Titlebar.tsx, /src/components/layout/Sidebar.tsx[22m
+[2m06:44:24[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m06:44:24[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Titlebar.tsx, /src/styles.css[22m
+[2m06:44:24[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m06:44:24[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Titlebar.tsx, /src/styles.css[22m
+[2m06:45:49[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ui/GlassSelect.tsx, /src/styles.css[22m
+[2m06:45:49[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m06:45:49[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m06:45:49[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m06:45:49[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+        Info File src-tauri\src\commands.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 9.63s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+[2m06:48:02[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m06:48:02[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m06:48:02[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m06:48:02[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m06:49:12[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Titlebar.tsx, /src/styles.css[22m
+[2m06:49:12[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Titlebar.tsx, /src/styles.css[22m
+[2m06:50:12[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Titlebar.tsx, /src/styles.css[22m
+        Info File src-tauri\src\commands.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 9.51s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+[2m06:54:12[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:54:12[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m06:55:06[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m06:55:06[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Titlebar.tsx, /src/styles.css[22m
+[2m06:57:53[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/layout/Titlebar.tsx, /src/components/layout/Sidebar.tsx[22m
+[2m07:03:07[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+        Info File src-tauri\src\providers\eneyida.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 11.42s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+[2m07:09:55[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:10:11[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m07:10:49[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m07:11:04[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m07:11:04[22m [31m[1m[vite][22m[39m [31mInternal server error: D:\XANAXcinema\src\pages\Settings.tsx: Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment <>...</>? (307:10)
+
+[0m [90m 305 |[31m           [33m<[31m[33m/[31m[33mdiv[31m[33m>[31m
+ [90m 306 |[31m
+[31m[1m>[22m[31m[90m 307 |[31m           [33m<[31m[33mRow[31m label[33m=[31m[32m"Язык метаданных"[31m hint[33m=[31m[32m"Названия, описания и постеры TMDB"[31m[33m>[31m
+ [90m     |[31m           [31m[1m^[22m[31m
+ [90m 308 |[31m             [33m<[31m[33mGlassSelect[31m
+ [90m 309 |[31m               className[33m=[31m[32m"w-[190px]"[31m
+ [90m 310 |[31m               value[33m=[31m{[36mget[31m([32m"metadata_language"[31m[33m,[31m [32m"uk-UA"[31m)}[0m[39m
+  Plugin: [35mvite:react-babel[39m
+  File: [36mD:/XANAXcinema/src/pages/Settings.tsx[39m:307:10
+[33m  305|            </div>
+  306|  
+  307|            <Row label="Язык метаданных" hint="Названия, описания и постеры TMDB">
+     |            ^
+  308|              <GlassSelect
+  309|                className="w-[190px]"[39m
+      at constructor (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:369:19)
+      at TypeScriptParserMixin.raise (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6613:19)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4759:18)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7865:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:39
+      at TypeScriptParserMixin.tryParse (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6979:20)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:18)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseMaybeAssignAllowIn (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:17)
+      at TypeScriptParserMixin.parseMaybeAssignAllowInOrVoidPattern (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9493:17)
+      at TypeScriptParserMixin.parseParenAndDistinguishExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8669:28)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8323:23)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4781:20)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOpBaseRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7963:34)
+      at TypeScriptParserMixin.parseExprOpRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7958:21)
+      at TypeScriptParserMixin.parseExprOp (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7921:27)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7869:17)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13823:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at TypeScriptParserMixin.parseExpressionBase (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7738:23)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:17)
+      at TypeScriptParserMixin.jsxParseExpressionContainer (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4649:31)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4728:36)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+[2m07:11:04[22m [31m[1m[vite][22m[39m [31mInternal server error: D:\XANAXcinema\src\pages\Settings.tsx: Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment <>...</>? (307:10)
+
+[0m [90m 305 |[31m           [33m<[31m[33m/[31m[33mdiv[31m[33m>[31m
+ [90m 306 |[31m
+[31m[1m>[22m[31m[90m 307 |[31m           [33m<[31m[33mRow[31m label[33m=[31m[32m"Язык метаданных"[31m hint[33m=[31m[32m"Названия, описания и постеры TMDB"[31m[33m>[31m
+ [90m     |[31m           [31m[1m^[22m[31m
+ [90m 308 |[31m             [33m<[31m[33mGlassSelect[31m
+ [90m 309 |[31m               className[33m=[31m[32m"w-[190px]"[31m
+ [90m 310 |[31m               value[33m=[31m{[36mget[31m([32m"metadata_language"[31m[33m,[31m [32m"uk-UA"[31m)}[0m[39m
+  Plugin: [35mvite:react-babel[39m
+  File: [36mD:/XANAXcinema/src/pages/Settings.tsx[39m:307:10
+[33m  305|            </div>
+  306|  
+  307|            <Row label="Язык метаданных" hint="Названия, описания и постеры TMDB">
+     |            ^
+  308|              <GlassSelect
+  309|                className="w-[190px]"[39m
+      at constructor (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:369:19)
+      at TypeScriptParserMixin.raise (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6613:19)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4759:18)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7865:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:39
+      at TypeScriptParserMixin.tryParse (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6979:20)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:18)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseMaybeAssignAllowIn (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:17)
+      at TypeScriptParserMixin.parseMaybeAssignAllowInOrVoidPattern (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9493:17)
+      at TypeScriptParserMixin.parseParenAndDistinguishExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8669:28)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8323:23)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4781:20)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOpBaseRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7963:34)
+      at TypeScriptParserMixin.parseExprOpRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7958:21)
+      at TypeScriptParserMixin.parseExprOp (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7921:27)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7869:17)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13823:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at TypeScriptParserMixin.parseExpressionBase (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7738:23)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:17)
+      at TypeScriptParserMixin.jsxParseExpressionContainer (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4649:31)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4728:36)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+[2m07:11:20[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m07:11:47[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m07:11:47[22m [31m[1m[vite][22m[39m [31mInternal server error: D:\XANAXcinema\src\pages\Settings.tsx: Expected corresponding JSX closing tag for <>. (414:8)
+
+[0m [90m 412 |[31m             [33m<[31m[33m/[31m[33mp[31m[33m>[31m
+ [90m 413 |[31m           [33m<[31m[33m/[31m[33mdiv[31m[33m>[31m
+[31m[1m>[22m[31m[90m 414 |[31m         [33m<[31m[33m/[31m[33mSection[31m[33m>[31m
+ [90m     |[31m         [31m[1m^[22m[31m
+ [90m 415 |[31m
+ [90m 416 |[31m         [33m<[31m[33mSection[31m
+ [90m 417 |[31m           icon[33m=[31m{[33mNetwork[31m}[0m[39m
+  Plugin: [35mvite:react-babel[39m
+  File: [36mD:/XANAXcinema/src/pages/Settings.tsx[39m:414:8
+[33m  412|              </p>
+  413|            </div>
+  414|          </Section>
+     |          ^
+  415|  
+  416|          <Section[39m
+      at constructor (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:369:19)
+      at TypeScriptParserMixin.raise (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6613:19)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4737:14)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7865:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:39
+      at TypeScriptParserMixin.tryParse (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6979:20)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:18)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseMaybeAssignAllowIn (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:17)
+      at TypeScriptParserMixin.parseMaybeAssignAllowInOrVoidPattern (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9493:17)
+      at TypeScriptParserMixin.parseParenAndDistinguishExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8669:28)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8323:23)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4781:20)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOpBaseRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7963:34)
+      at TypeScriptParserMixin.parseExprOpRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7958:21)
+      at TypeScriptParserMixin.parseExprOp (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7921:27)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7869:17)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13823:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at TypeScriptParserMixin.parseExpressionBase (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7738:23)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:17)
+      at TypeScriptParserMixin.jsxParseExpressionContainer (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4649:31)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4728:36)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+[2m07:11:47[22m [31m[1m[vite][22m[39m [31mInternal server error: D:\XANAXcinema\src\pages\Settings.tsx: Expected corresponding JSX closing tag for <>. (414:8)
+
+[0m [90m 412 |[31m             [33m<[31m[33m/[31m[33mp[31m[33m>[31m
+ [90m 413 |[31m           [33m<[31m[33m/[31m[33mdiv[31m[33m>[31m
+[31m[1m>[22m[31m[90m 414 |[31m         [33m<[31m[33m/[31m[33mSection[31m[33m>[31m
+ [90m     |[31m         [31m[1m^[22m[31m
+ [90m 415 |[31m
+ [90m 416 |[31m         [33m<[31m[33mSection[31m
+ [90m 417 |[31m           icon[33m=[31m{[33mNetwork[31m}[0m[39m
+  Plugin: [35mvite:react-babel[39m
+  File: [36mD:/XANAXcinema/src/pages/Settings.tsx[39m:414:8
+[33m  412|              </p>
+  413|            </div>
+  414|          </Section>
+     |          ^
+  415|  
+  416|          <Section[39m
+      at constructor (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:369:19)
+      at TypeScriptParserMixin.raise (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6613:19)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4737:14)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7865:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:39
+      at TypeScriptParserMixin.tryParse (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6979:20)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:18)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseMaybeAssignAllowIn (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:17)
+      at TypeScriptParserMixin.parseMaybeAssignAllowInOrVoidPattern (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9493:17)
+      at TypeScriptParserMixin.parseParenAndDistinguishExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8669:28)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8323:23)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4781:20)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOpBaseRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7963:34)
+      at TypeScriptParserMixin.parseExprOpRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7958:21)
+      at TypeScriptParserMixin.parseExprOp (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7921:27)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7869:17)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13823:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at TypeScriptParserMixin.parseExpressionBase (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7738:23)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:17)
+      at TypeScriptParserMixin.jsxParseExpressionContainer (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4649:31)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4728:36)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+[2m07:12:04[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m07:12:20[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m07:12:20[22m [31m[1m[vite][22m[39m [31mInternal server error: D:\XANAXcinema\src\pages\Settings.tsx: Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment <>...</>? (484:8)
+
+[0m [90m 482 |[31m         [33m<[31m[33m/[31m[33mSection[31m[33m>[31m
+ [90m 483 |[31m
+[31m[1m>[22m[31m[90m 484 |[31m         [33m<[31m[33mSection[31m
+ [90m     |[31m         [31m[1m^[22m[31m
+ [90m 485 |[31m           icon[33m=[31m{[33mServerCog[31m}
+ [90m 486 |[31m           title[33m=[31m[32m"Источники"[31m
+ [90m 487 |[31m           description[33m=[31m[32m"Включайте только те сайты, которые вам доступны."[31m[0m[39m
+  Plugin: [35mvite:react-babel[39m
+  File: [36mD:/XANAXcinema/src/pages/Settings.tsx[39m:484:8
+[33m  482|          </Section>
+  483|  
+  484|          <Section
+     |          ^
+  485|            icon={ServerCog}
+  486|            title="Источники"[39m
+      at constructor (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:369:19)
+      at TypeScriptParserMixin.raise (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6613:19)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4759:18)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7865:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:39
+      at TypeScriptParserMixin.tryParse (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6979:20)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:18)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseMaybeAssignAllowIn (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:17)
+      at TypeScriptParserMixin.parseMaybeAssignAllowInOrVoidPattern (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9493:17)
+      at TypeScriptParserMixin.parseParenAndDistinguishExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8669:28)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8323:23)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4781:20)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOpBaseRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7963:34)
+      at TypeScriptParserMixin.parseExprOpRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7958:21)
+      at TypeScriptParserMixin.parseExprOp (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7921:27)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7869:17)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13823:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at TypeScriptParserMixin.parseExpressionBase (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7738:23)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:17)
+      at TypeScriptParserMixin.jsxParseExpressionContainer (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4649:31)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4728:36)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+[2m07:12:20[22m [31m[1m[vite][22m[39m [31mInternal server error: D:\XANAXcinema\src\pages\Settings.tsx: Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment <>...</>? (484:8)
+
+[0m [90m 482 |[31m         [33m<[31m[33m/[31m[33mSection[31m[33m>[31m
+ [90m 483 |[31m
+[31m[1m>[22m[31m[90m 484 |[31m         [33m<[31m[33mSection[31m
+ [90m     |[31m         [31m[1m^[22m[31m
+ [90m 485 |[31m           icon[33m=[31m{[33mServerCog[31m}
+ [90m 486 |[31m           title[33m=[31m[32m"Источники"[31m
+ [90m 487 |[31m           description[33m=[31m[32m"Включайте только те сайты, которые вам доступны."[31m[0m[39m
+  Plugin: [35mvite:react-babel[39m
+  File: [36mD:/XANAXcinema/src/pages/Settings.tsx[39m:484:8
+[33m  482|          </Section>
+  483|  
+  484|          <Section
+     |          ^
+  485|            icon={ServerCog}
+  486|            title="Источники"[39m
+      at constructor (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:369:19)
+      at TypeScriptParserMixin.raise (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6613:19)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4759:18)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7865:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:39
+      at TypeScriptParserMixin.tryParse (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6979:20)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:18)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseMaybeAssignAllowIn (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:17)
+      at TypeScriptParserMixin.parseMaybeAssignAllowInOrVoidPattern (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9493:17)
+      at TypeScriptParserMixin.parseParenAndDistinguishExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8669:28)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8323:23)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4781:20)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOpBaseRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7963:34)
+      at TypeScriptParserMixin.parseExprOpRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7958:21)
+      at TypeScriptParserMixin.parseExprOp (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7921:27)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7869:17)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13823:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at TypeScriptParserMixin.parseExpressionBase (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7738:23)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:17)
+      at TypeScriptParserMixin.jsxParseExpressionContainer (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4649:31)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4728:36)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+[2m07:12:58[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m07:12:58[22m [31m[1m[vite][22m[39m [31mInternal server error: D:\XANAXcinema\src\pages\Settings.tsx: Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment <>...</>? (540:8)
+
+[0m [90m 538 |[31m         [33m<[31m[33m/[31m[33mSection[31m[33m>[31m
+ [90m 539 |[31m
+[31m[1m>[22m[31m[90m 540 |[31m         [33m<[31m[33mSection[31m
+ [90m     |[31m         [31m[1m^[22m[31m
+ [90m 541 |[31m           icon[33m=[31m{[33mTv2[31m}
+ [90m 542 |[31m           title[33m=[31m[32m"Окно и интерфейс"[31m
+ [90m 543 |[31m           description[33m=[31m[32m"Поведение окна и анимаций."[31m[0m[39m
+  Plugin: [35mvite:react-babel[39m
+  File: [36mD:/XANAXcinema/src/pages/Settings.tsx[39m:540:8
+[33m  538|          </Section>
+  539|  
+  540|          <Section
+     |          ^
+  541|            icon={Tv2}
+  542|            title="Окно и интерфейс"[39m
+      at constructor (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:369:19)
+      at TypeScriptParserMixin.raise (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6613:19)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4759:18)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7865:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:39
+      at TypeScriptParserMixin.tryParse (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6979:20)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:18)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseMaybeAssignAllowIn (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:17)
+      at TypeScriptParserMixin.parseMaybeAssignAllowInOrVoidPattern (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9493:17)
+      at TypeScriptParserMixin.parseParenAndDistinguishExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8669:28)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8323:23)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4781:20)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOpBaseRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7963:34)
+      at TypeScriptParserMixin.parseExprOpRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7958:21)
+      at TypeScriptParserMixin.parseExprOp (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7921:27)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7869:17)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13823:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at TypeScriptParserMixin.parseExpressionBase (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7738:23)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:17)
+      at TypeScriptParserMixin.jsxParseExpressionContainer (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4649:31)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4728:36)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+[2m07:12:58[22m [31m[1m[vite][22m[39m [31mInternal server error: D:\XANAXcinema\src\pages\Settings.tsx: Adjacent JSX elements must be wrapped in an enclosing tag. Did you want a JSX fragment <>...</>? (540:8)
+
+[0m [90m 538 |[31m         [33m<[31m[33m/[31m[33mSection[31m[33m>[31m
+ [90m 539 |[31m
+[31m[1m>[22m[31m[90m 540 |[31m         [33m<[31m[33mSection[31m
+ [90m     |[31m         [31m[1m^[22m[31m
+ [90m 541 |[31m           icon[33m=[31m{[33mTv2[31m}
+ [90m 542 |[31m           title[33m=[31m[32m"Окно и интерфейс"[31m
+ [90m 543 |[31m           description[33m=[31m[32m"Поведение окна и анимаций."[31m[0m[39m
+  Plugin: [35mvite:react-babel[39m
+  File: [36mD:/XANAXcinema/src/pages/Settings.tsx[39m:540:8
+[33m  538|          </Section>
+  539|  
+  540|          <Section
+     |          ^
+  541|            icon={Tv2}
+  542|            title="Окно и интерфейс"[39m
+      at constructor (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:369:19)
+      at TypeScriptParserMixin.raise (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6613:19)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4759:18)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7865:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:39
+      at TypeScriptParserMixin.tryParse (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:6979:20)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13812:18)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseMaybeAssignAllowIn (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7754:17)
+      at TypeScriptParserMixin.parseMaybeAssignAllowInOrVoidPattern (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9493:17)
+      at TypeScriptParserMixin.parseParenAndDistinguishExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8669:28)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8323:23)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4781:20)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8023:23)
+      at TypeScriptParserMixin.parseMaybeUnary (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13901:18)
+      at TypeScriptParserMixin.parseMaybeUnaryOrPrivate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7860:61)
+      at TypeScriptParserMixin.parseExprOpBaseRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7963:34)
+      at TypeScriptParserMixin.parseExprOpRightExpr (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7958:21)
+      at TypeScriptParserMixin.parseExprOp (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7921:27)
+      at TypeScriptParserMixin.parseExprOps (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7869:17)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7842:23)
+      at TypeScriptParserMixin.parseMaybeConditional (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:14110:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7790:21)
+      at TypeScriptParserMixin.tsParseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13823:20)
+      at TypeScriptParserMixin.parseMaybeAssign (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:13733:19)
+      at TypeScriptParserMixin.parseExpressionBase (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7738:23)
+      at D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:39
+      at TypeScriptParserMixin.allowInAnd (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:9426:12)
+      at TypeScriptParserMixin.parseExpression (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:7734:17)
+      at TypeScriptParserMixin.jsxParseExpressionContainer (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4649:31)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4728:36)
+      at TypeScriptParserMixin.jsxParseElementAt (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4715:32)
+      at TypeScriptParserMixin.jsxParseElement (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4766:17)
+      at TypeScriptParserMixin.parseExprAtom (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:4776:19)
+      at TypeScriptParserMixin.parseExprSubscripts (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8058:23)
+      at TypeScriptParserMixin.parseUpdate (D:\XANAXcinema\node_modules\@babel\parser\lib\index.js:8043:21)
+[2m07:13:13[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Settings.tsx, /src/styles.css[22m
+[2m07:13:55[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Home.tsx, /src/styles.css[22m
+[2m07:14:09[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Home.tsx, /src/styles.css[22m
+[2m07:14:43[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m07:14:59[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m07:15:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m07:15:15[22m [31m[1m[vite][22m[39m [31mInternal server error: Transform failed with 1 error:
+D:/XANAXcinema/src/components/layout/Sidebar.tsx:227:9: ERROR: The character "}" is not valid inside a JSX element[39m
+  Plugin: [35mvite:esbuild[39m
+  File: [36mD:/XANAXcinema/src/components/layout/Sidebar.tsx[39m:208:0
+[33m  
+  [33mThe character "}" is not valid inside a JSX element[33m
+  225|            }
+  226|            </motion.div>
+  227|          )}
+     |           ^
+  228|  
+  229|          <div
+  [39m
+      at failureErrorWithLog (D:\XANAXcinema\node_modules\esbuild\lib\main.js:1467:15)
+      at D:\XANAXcinema\node_modules\esbuild\lib\main.js:736:50
+      at responseCallbacks.<computed> (D:\XANAXcinema\node_modules\esbuild\lib\main.js:603:9)
+      at handleIncomingPacket (D:\XANAXcinema\node_modules\esbuild\lib\main.js:658:12)
+      at Socket.readFromStdout (D:\XANAXcinema\node_modules\esbuild\lib\main.js:581:7)
+      at Socket.emit (node:events:514:20)
+      at addChunk (node:internal/streams/readable:605:12)
+      at readableAddChunkPushByteMode (node:internal/streams/readable:556:3)
+      at Socket.push (node:internal/streams/readable:436:5)
+      at Pipe.onStreamRead (node:internal/stream_base_commons:194:23)
+[2m07:15:15[22m [31m[1m[vite][22m[39m [31mInternal server error: Transform failed with 1 error:
+D:/XANAXcinema/src/components/layout/Sidebar.tsx:227:9: ERROR: The character "}" is not valid inside a JSX element[39m
+  Plugin: [35mvite:esbuild[39m
+  File: [36mD:/XANAXcinema/src/components/layout/Sidebar.tsx[39m:208:0
+[33m  
+  [33mThe character "}" is not valid inside a JSX element[33m
+  225|            }
+  226|            </motion.div>
+  227|          )}
+     |           ^
+  228|  
+  229|          <div
+  [39m
+      at failureErrorWithLog (D:\XANAXcinema\node_modules\esbuild\lib\main.js:1467:15)
+      at D:\XANAXcinema\node_modules\esbuild\lib\main.js:736:50
+      at responseCallbacks.<computed> (D:\XANAXcinema\node_modules\esbuild\lib\main.js:603:9)
+      at handleIncomingPacket (D:\XANAXcinema\node_modules\esbuild\lib\main.js:658:12)
+      at Socket.readFromStdout (D:\XANAXcinema\node_modules\esbuild\lib\main.js:581:7)
+      at Socket.emit (node:events:514:20)
+      at addChunk (node:internal/streams/readable:605:12)
+      at readableAddChunkPushByteMode (node:internal/streams/readable:556:3)
+      at Socket.push (node:internal/streams/readable:436:5)
+      at Pipe.onStreamRead (node:internal/stream_base_commons:194:23)
+[2m07:15:56[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m07:40:30[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/layout/AppShell.tsx, /src/components/ui/Toast.tsx, /src/components/layout/Titlebar.tsx, /src/components/player/PlayerOverlayDock.tsx, /src/pages/Home.tsx, /src/components/player/PlayerSession.tsx, /src/pages/Library.tsx, /src/pages/Settings.tsx, /src/pages/Details.tsx, /src/pages/Catalog.tsx, /src/components/player/PlayerControls.tsx, /src/components/ui/Button.tsx, /src/components/layout/Sidebar.tsx, /src/components/ui/StateView.tsx, /src/components/media/MediaRow.tsx, /src/components/ui/Skeleton.tsx, /src/components/ui/Spinner.tsx, /src/components/media/MediaCard.tsx, /src/components/ui/GlassSelect.tsx, /src/components/media/Hero.tsx, /src/components/media/ContinueCard.tsx, /src/components/ui/Switch.tsx, /src/components/ui/PosterImage.tsx, /src/components/library/LibraryCard.tsx, /src/components/ui/Modal.tsx, /src/components/details/EpisodeGrid.tsx, /src/components/details/SourcePanel.tsx[22m
+[2m07:40:30[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:40:30[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:40:33[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/layout/AppShell.tsx, /src/components/ui/Toast.tsx, /src/components/layout/Titlebar.tsx, /src/components/player/PlayerOverlayDock.tsx, /src/pages/Home.tsx, /src/components/player/PlayerSession.tsx, /src/pages/Library.tsx, /src/pages/Settings.tsx, /src/pages/Details.tsx, /src/pages/Catalog.tsx, /src/components/player/PlayerControls.tsx, /src/components/ui/Button.tsx, /src/components/layout/Sidebar.tsx, /src/components/ui/StateView.tsx, /src/components/media/MediaRow.tsx, /src/components/ui/Skeleton.tsx, /src/components/ui/Spinner.tsx, /src/components/media/MediaCard.tsx, /src/components/ui/GlassSelect.tsx, /src/components/media/Hero.tsx, /src/components/media/ContinueCard.tsx, /src/components/ui/Switch.tsx, /src/components/ui/PosterImage.tsx, /src/components/library/LibraryCard.tsx, /src/components/ui/Modal.tsx, /src/components/details/EpisodeGrid.tsx, /src/components/details/SourcePanel.tsx[22m
+[2m07:40:33[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:40:33[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:40:36[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2msrc/lib/types.ts[22m
+[2m07:40:40[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mpage reload [39m[2mtailwind.config.ts[22m
+[2m07:40:44[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ui/Button.tsx, /src/styles.css[22m
+[2m07:40:44[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ui/Button.tsx, /src/styles.css[22m
+[2m07:40:53[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css[22m
+[2m07:40:53[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css[22m
+[2m07:40:56[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ui/GlassSelect.tsx, /src/styles.css[22m
+[2m07:40:59[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m07:41:01[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m07:41:01[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m07:41:04[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m07:41:06[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m07:41:09[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m07:41:13[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Sidebar.tsx, /src/styles.css[22m
+[2m07:41:22[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Titlebar.tsx, /src/styles.css[22m
+[2m07:41:22[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/layout/Titlebar.tsx, /src/styles.css[22m
+[2m07:41:27[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/media/Hero.tsx, /src/styles.css[22m
+[2m07:41:27[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/media/Hero.tsx, /src/styles.css[22m
+[2m07:41:32[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:41:32[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:41:32[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:41:34[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:41:34[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:41:34[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:41:36[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:41:36[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:41:36[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:41:39[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:41:39[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:41:39[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:41:47[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:41:48[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:41:48[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:41:48[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:41:50[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:41:50[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:41:50[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:41:50[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:41:56[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:41:56[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:41:59[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:42:14[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:42:16[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:42:37[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:42:44[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:42:44[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:42:48[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:42:57[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:42:58[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:43:06[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:43:06[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:43:12[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/details/EpisodeGrid.tsx, /src/styles.css[22m
+[2m07:43:12[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/details/EpisodeGrid.tsx, /src/styles.css[22m
+[2m07:43:21[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:43:21[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:43:23[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:43:26[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:43:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:43:29[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:43:37[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:43:38[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:43:41[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:43:43[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:43:46[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:43:51[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerOverlayDock.tsx, /src/styles.css[22m
+[2m07:44:11[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerOverlayDock.tsx, /src/styles.css[22m
+[2m07:44:15[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerOverlayDock.tsx, /src/styles.css[22m
+[2m07:44:18[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerOverlayDock.tsx, /src/styles.css[22m
+[2m07:44:28[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css[22m
+[2m07:44:37[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:44:37[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ui/Button.tsx, /src/styles.css[22m
+[2m07:44:37[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ui/Spinner.tsx, /src/styles.css[22m
+[2m07:44:37[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:44:37[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ui/Button.tsx, /src/styles.css[22m
+[2m07:44:45[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:44:45[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerOverlayDock.tsx, /src/styles.css[22m
+[2m07:45:18[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ui/Switch.tsx, /src/styles.css[22m
+[2m07:45:18[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ui/Toast.tsx, /src/styles.css[22m
+[2m07:45:18[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/ui/Switch.tsx, /src/styles.css[22m
+[2m07:45:22[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:45:22[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:45:22[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:45:22[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:45:34[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:45:34[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:45:34[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:45:51[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:45:51[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:45:51[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:46:00[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:46:00[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:46:05[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerOverlayDock.tsx, /src/styles.css[22m
+[2m07:46:05[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerOverlayDock.tsx, /src/styles.css[22m
+[2m07:46:08[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:46:08[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh (new export)
+[2m07:46:08[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:47:57[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:47:57[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:48:00[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:48:00[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:48:13[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:48:14[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:48:16[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerOverlayDock.tsx, /src/styles.css[22m
+[2m07:48:16[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerOverlayDock.tsx, /src/styles.css[22m
+[2m07:48:27[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerOverlayDock.tsx, /src/styles.css[22m
+[2m07:48:28[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerOverlayDock.tsx, /src/styles.css[22m
+[2m07:50:11[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:50:11[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:50:11[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:50:11[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:50:17[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:50:17[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:50:17[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:50:22[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:50:23[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:50:23[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:50:23[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:51:26[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:51:26[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:51:26[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:51:28[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:51:28[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:51:28[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:51:34[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:51:34[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:51:34[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:52:05[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:52:06[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:52:06[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:52:08[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:52:09[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:52:09[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:52:14[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerControls.tsx, /src/styles.css[22m
+[2m07:52:14[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [33mhmr invalidate [39m[2m/src/components/player/PlayerControls.tsx[22m Could not Fast Refresh ("preferredStream" export is incompatible). Learn more at https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#consistent-components-exports
+[2m07:52:14[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/styles.css, /src/components/player/PlayerOverlayDock.tsx, /src/components/player/PlayerSession.tsx[22m
+[2m07:53:42[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:53:47[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+[2m07:53:47[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/player/PlayerSession.tsx, /src/styles.css[22m
+        Info File src-tauri\src\commands.rs changed. Rebuilding application...
+     Running DevCommand (`cargo  run --no-default-features --color always --`)
+[1m[92m   Compiling[0m xanax-cinema v1.0.0 (D:\XANAXcinema\src-tauri)
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `configuration` is never used[0m
+   [1m[96m--> [0msrc\api\tmdb.rs:664:18
+    [1m[96m|[0m
+[1m[96m144[0m [1m[96m|[0m impl TmdbClient {
+    [1m[96m|[0m [1m[96m---------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m664[0m [1m[96m|[0m     pub async fn configuration(&self) -> Result<Value> {
+    [1m[96m|[0m                  [1m[93m^^^^^^^^^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[93mwarning[0m[1m[97m: field `label` is never read[0m
+   [1m[96m--> [0msrc\player\mod.rs:134:9
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m pub struct SubtitleRef {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m133[0m [1m[96m|[0m     pub url: String,
+[1m[96m134[0m [1m[96m|[0m     pub label: Option<String>,
+    [1m[96m|[0m         [1m[93m^^^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `SubtitleRef` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+[1m[93mwarning[0m[1m[97m: field `cache_dir` is never read[0m
+   [1m[96m--> [0msrc\providers\mod.rs:111:9
+    [1m[96m|[0m
+[1m[96m108[0m [1m[96m|[0m pub struct ProviderCtx {
+    [1m[96m|[0m            [1m[96m-----------[0m [1m[96mfield in this struct[0m
+[1m[96m...[0m
+[1m[96m111[0m [1m[96m|[0m     pub cache_dir: PathBuf,
+    [1m[96m|[0m         [1m[93m^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: method `all` is never used[0m
+   [1m[96m--> [0msrc\providers\mod.rs:182:12
+    [1m[96m|[0m
+[1m[96m169[0m [1m[96m|[0m impl ProviderRegistry {
+    [1m[96m|[0m [1m[96m---------------------[0m [1m[96mmethod in this implementation[0m
+[1m[96m...[0m
+[1m[96m182[0m [1m[96m|[0m     pub fn all(&self) -> &[Arc<dyn VideoProvider>] {
+    [1m[96m|[0m            [1m[93m^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m[1m[97m: function `wait_ready` is never used[0m
+   [1m[96m--> [0msrc\providers\util.rs:323:14
+    [1m[96m|[0m
+[1m[96m323[0m [1m[96m|[0m pub async fn wait_ready(client: &Client, url: &str, attempts: u32, pause: Duration) -> Result<bool> {
+    [1m[96m|[0m              [1m[93m^^^^^^^^^^[0m
+
+[1m[96m    Building[0m [=======================> ] 515/516: xanax-c…                                                            [1m[93mwarning[0m: `xanax-cinema` (bin "xanax-cinema") generated 5 warnings
+[1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 11.14s
+[1m[92m     Running[0m `target\debug\xanax-cinema.exe`
+[2m07:57:55[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:57:56[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:57:59[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:58:00[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:58:02[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:58:11[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:58:14[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/pages/Details.tsx, /src/styles.css[22m
+[2m07:58:18[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/details/SourcePanel.tsx, /src/styles.css[22m
+[2m07:58:19[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/components/details/SourcePanel.tsx, /src/styles.css[22m
+[1m[91merror[0m: process didn't exit successfully: `target\debug\xanax-cinema.exe` (exit code: 0xffffffff)

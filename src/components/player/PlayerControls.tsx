@@ -1,0 +1,859 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  AudioLines,
+  Check,
+  Gauge,
+  ListVideo,
+  Maximize,
+  Minimize,
+  MoonStar,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  SkipBack,
+  SkipForward,
+  Subtitles,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import type { Episode, SeasonSummary, StreamLink } from "../../lib/types";
+import {
+  clamp,
+  cn,
+  formatRuntime,
+  formatTime,
+  percent,
+  qualityRank,
+  spring,
+} from "../../lib/utils";
+import { GlassSelect } from "../ui/GlassSelect";
+import { Spinner } from "../ui/Spinner";
+import { Button } from "../ui/Button";
+
+export interface TrackOption {
+  value: string;
+  label: string;
+  hint?: string;
+}
+
+interface PlayerControlsProps {
+  time: number;
+  duration: number;
+  paused: boolean;
+  buffering: boolean;
+  ready: boolean;
+  volume: number;
+  muted: boolean;
+  speed: number;
+  maxVolume: number;
+  engine: "native" | "web";
+  qualityOptions: TrackOption[];
+  qualityValue: string;
+  audioOptions: TrackOption[];
+  audioValue: string;
+  subOptions: TrackOption[];
+  subValue: string;
+  canNext: boolean;
+  fullscreen: boolean;
+  upscaleValue: string;
+  nightOn: boolean;
+  voiceOptions?: TrackOption[];
+  voiceValue?: string;
+  onVoice?: (value: string) => void;
+  banner?: React.ReactNode;
+  canPrev?: boolean;
+  onPrev?: () => void;
+  onToggle: () => void;
+  onSeek: (value: number) => void;
+  onSkip: (delta: number) => void;
+  onVolume: (value: number) => void;
+  onMute: () => void;
+  onSpeed: (value: number) => void;
+  onAudio: (value: string) => void;
+  onSub: (value: string) => void;
+  onQuality: (value: string) => void;
+  onNext: () => void;
+  onFullscreen: () => void;
+  onUpscale: (value: string) => void;
+  onNight: () => void;
+  onMenuOpenChange?: (open: boolean) => void;
+}
+
+const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+
+export function PlayerControls({
+  time,
+  duration,
+  paused,
+  buffering,
+  ready,
+  volume,
+  muted,
+  speed,
+  maxVolume,
+  engine,
+  qualityOptions,
+  qualityValue,
+  audioOptions,
+  audioValue,
+  subOptions,
+  subValue,
+  canNext,
+  fullscreen,
+  upscaleValue,
+  nightOn,
+  voiceOptions,
+  voiceValue,
+  onVoice,
+  banner,
+  canPrev,
+  onPrev,
+  onToggle,
+  onSeek,
+  onSkip,
+  onVolume,
+  onMute,
+  onSpeed,
+  onAudio,
+  onSub,
+  onQuality,
+  onNext,
+  onFullscreen,
+  onUpscale,
+  onNight,
+  onMenuOpenChange,
+}: PlayerControlsProps) {
+  const [drag, setDrag] = useState<number | null>(null);
+  const value = drag ?? time;
+  const progress = percent(value, duration);
+
+  return (
+    <div className="relative z-20 shrink-0 px-2 pb-2 pt-1">
+      <div className="rounded-[22px] border border-white/[0.12] bg-ink-950/40 px-3 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_18px_50px_-20px_rgba(0,0,0,0.85)] backdrop-blur-2xl backdrop-saturate-150">
+        {banner && <div className="mb-2">{banner}</div>}
+
+        <div className="flex items-center gap-2">
+          <span className="w-[44px] shrink-0 text-right text-[11px] font-medium tabular-nums text-white/55">
+            {formatTime(value)}
+          </span>
+
+          <div className="relative flex-1">
+            <input
+              type="range"
+              min={0}
+              max={Math.max(duration, 0.1)}
+              step={0.1}
+              value={clamp(value, 0, Math.max(duration, 0.1))}
+              onChange={(event) => setDrag(Number(event.target.value))}
+              onPointerUp={() => {
+                if (drag !== null) onSeek(drag);
+                setDrag(null);
+              }}
+              onKeyUp={() => {
+                if (drag !== null) onSeek(drag);
+                setDrag(null);
+              }}
+              className="player-range w-full cursor-pointer"
+              style={{ "--progress": `${progress}%` } as React.CSSProperties}
+            />
+          </div>
+
+          <span className="w-[44px] shrink-0 text-[11px] font-medium tabular-nums text-white/40">
+            {formatTime(duration)}
+          </span>
+        </div>
+
+        <div className="mt-1.5 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onToggle}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-white/20 bg-white/[0.12] text-white backdrop-blur transition hover:bg-white/[0.20] active:scale-95"
+            title={paused ? "Играть (Space)" : "Пауза (Space)"}
+          >
+            {buffering && !paused ? (
+              <Spinner size={16} className="border-white/30 border-t-white" />
+            ) : paused ? (
+              <Play size={16} className="ml-0.5 fill-current" />
+            ) : (
+              <Pause size={16} className="fill-current" />
+            )}
+          </button>
+
+          <ControlButton title="Назад 10 секунд (←)" onClick={() => onSkip(-10)}>
+            <RotateCcw size={15} />
+            <span className="absolute text-[7px] font-bold">10</span>
+          </ControlButton>
+          <ControlButton title="Вперёд 10 секунд (→)" onClick={() => onSkip(10)}>
+            <RotateCw size={15} />
+            <span className="absolute text-[7px] font-bold">10</span>
+          </ControlButton>
+          <ControlButton
+            title="Предыдущая серия"
+            onClick={() => onPrev?.()}
+            disabled={!canPrev || !onPrev}
+            className={cn((!canPrev || !onPrev) && "opacity-30")}
+          >
+            <SkipBack size={16} />
+          </ControlButton>
+          <ControlButton
+            title="Следующая серия (N)"
+            onClick={onNext}
+            disabled={!canNext}
+            className={cn(!canNext && "opacity-30")}
+          >
+            <SkipForward size={16} />
+          </ControlButton>
+
+          <div className="mx-1 h-6 w-px bg-white/[0.08]" />
+
+          <ControlButton title={muted ? "Включить звук (M)" : "Выключить звук (M)"} onClick={onMute}>
+            {muted || volume <= 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+          </ControlButton>
+          <div className="w-[78px]">
+            <input
+              type="range"
+              min={0}
+              max={maxVolume}
+              step={1}
+              value={muted ? 0 : volume}
+              onChange={(event) => onVolume(Number(event.target.value))}
+              className="player-range player-range-sm w-full cursor-pointer py-2"
+              style={
+                {
+                  "--progress": `${percent(muted ? 0 : volume, maxVolume)}%`,
+                } as React.CSSProperties
+              }
+              title={`Громкость ${Math.round(volume)}%`}
+            />
+          </div>
+
+          <div className="ml-auto flex items-center gap-1.5">
+            {!ready && (
+              <span className="mr-1 hidden items-center gap-1.5 text-[10px] text-white/35 sm:flex">
+                <Spinner size={10} />
+                {engine === "native" ? "mpv" : "поток"}
+              </span>
+            )}
+
+            <GlassSelect
+              direction="up" onOpenChange={onMenuOpenChange}
+              minimal
+              className="w-[84px]"
+              value={String(speed)}
+              options={speeds.map((item) => ({
+                value: String(item),
+                label: `${item}×`,
+              }))}
+              onChange={(next) => onSpeed(Number(next))}
+              icon={<Gauge size={13} />}
+            />
+
+            <GlassSelect
+              direction="up" onOpenChange={onMenuOpenChange}
+              minimal
+              className="w-[118px]"
+              value={upscaleValue}
+              options={[
+                { value: "off", label: "Off" },
+                { value: "enhanced", label: "Улучшение" },
+                { value: "anime4k", label: "Anime4K" },
+                { value: "fsr", label: "FSR" },
+              ]}
+              onChange={onUpscale}
+            />
+
+            {qualityOptions.length > 1 && (
+              <GlassSelect
+                direction="up" onOpenChange={onMenuOpenChange}
+                minimal
+                className="w-[104px]"
+                value={qualityValue}
+                options={qualityOptions}
+                onChange={onQuality}
+              />
+            )}
+
+            {audioOptions.length > 0 && (
+              <GlassSelect
+                direction="up" onOpenChange={onMenuOpenChange}
+                minimal
+                className="w-[124px]"
+                value={audioValue}
+                options={audioOptions}
+                onChange={onAudio}
+                icon={<AudioLines size={13} />}
+              />
+            )}
+
+            {voiceOptions && voiceOptions.length > 1 && onVoice && (
+              <GlassSelect
+                direction="up" onOpenChange={onMenuOpenChange}
+                minimal
+                className="w-[124px]"
+                value={voiceValue || ""}
+                options={voiceOptions}
+                onChange={onVoice}
+                icon={<AudioLines size={13} />}
+              />
+            )}
+
+            <GlassSelect
+              direction="up" onOpenChange={onMenuOpenChange}
+              minimal
+              className="w-[104px]"
+              value={subValue}
+              options={
+                subOptions.length > 0
+                  ? subOptions
+                  : [{ value: "0", label: "Субтитры" }]
+              }
+              onChange={onSub}
+              icon={<Subtitles size={13} />}
+              disabled={subOptions.length === 0}
+            />
+
+            <button
+              type="button"
+              onClick={onNight}
+              title={
+                nightOn
+                  ? "Выравнивание громкости: вкл — тихий диалог громче, взрывы тише"
+                  : "Выравнивание громкости: выкл — включить ночной режим звука"
+              }
+              aria-label="Выравнивание громкости (ночной режим)"
+              className={cn(
+                "grid h-8 w-8 shrink-0 place-items-center rounded-xl transition hover:bg-white/[0.07] hover:text-white",
+                nightOn ? "bg-white/[0.10] text-white" : "text-white/55",
+              )}
+            >
+              <MoonStar size={15} className={nightOn ? "fill-current" : undefined} />
+            </button>
+
+            <Button
+              size="iconSm"
+              variant="ghost"
+              className="h-9 w-9 rounded-xl"
+              onClick={onFullscreen}
+              title="Полный экран (F)"
+            >
+              {fullscreen ? <Minimize size={15} /> : <Maximize size={15} />}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ControlButton({
+  children,
+  title,
+  onClick,
+  disabled,
+  className,
+}: {
+  children: React.ReactNode;
+  title: string;
+  onClick: () => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={onClick}
+      disabled={disabled}
+      className={cn(
+        "relative grid h-8 w-8 shrink-0 place-items-center rounded-xl text-white/55 transition hover:bg-white/[0.07] hover:text-white disabled:pointer-events-none",
+        className,
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/* Exported helper for the ended banner, kept here so both players share styling. */
+export function EndedBanner({
+  title,
+  countdown,
+  advancing,
+  canNext,
+  onNext,
+  onRepeat,
+  onClose,
+  qualityRanking,
+}: {
+  title: string;
+  countdown: number | null;
+  advancing: boolean;
+  canNext: boolean;
+  onNext: () => void;
+  onRepeat: () => void;
+  onClose: () => void;
+  qualityRanking?: StreamLink[];
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.035] px-3.5 py-2.5">
+      <span className="grid h-8 w-8 place-items-center rounded-xl bg-white/[0.06] text-white/75">
+        <Play size={13} className="fill-current" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[12px] font-medium text-white/85">{title}</p>
+        <p className="text-[10px] text-white/35">
+          {canNext
+            ? countdown !== null
+              ? `Следующая серия через ${countdown} с`
+              : "Можно перейти к следующей серии"
+            : "Воспроизведение завершено"}
+          {qualityRanking && qualityRanking.length > 1
+            ? ` • ${qualityRanking.length} качеств`
+            : ""}
+        </p>
+      </div>
+      {canNext && (
+        <Button size="sm" variant="primary" onClick={onNext} disabled={advancing}>
+          {advancing ? <Spinner size={12} /> : <SkipForward size={12} />}
+          Далее
+        </Button>
+      )}
+      <Button size="sm" variant="soft" onClick={onRepeat}>
+        <RotateCcw size={12} />
+        Повторить
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onClose}>
+        Закрыть
+      </Button>
+    </div>
+  );
+}
+
+/* Animated wrapper used for web overlays. */
+export function PlayerOverlayMessage({
+  open,
+  children,
+}: {
+  open: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0, scale: 0.97 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.98 }}
+          className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-ink-950/45 backdrop-blur-[2px]"
+        >
+          <div className="pointer-events-auto">{children}</div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/* Quality preference helper shared by the session. */
+export function preferredStream(list: StreamLink[], preferred: string): StreamLink {
+  return (
+    list.find((stream) => stream.quality === preferred && stream.hdr) ??
+    list.find((stream) => stream.quality === preferred) ??
+    [...list].sort(
+      (a, b) => (qualityRank[b.quality] ?? 0) - (qualityRank[a.quality] ?? 0),
+    )[0]
+  );
+}
+
+export function useTimelineLabel(time: number, duration: number) {
+  return useMemo(() => `${formatTime(time)} / ${formatTime(duration)}`, [time, duration]);
+}
+
+/* -------------------------------------------------- episode picker (header corner)
+   Liquid-glass pill in the top-right of the player chrome; opens a frosted
+   panel with a season dropdown and a spring-animated episode list. Pure
+   monochrome — white glass over the video, no accent colours. */
+
+export interface EpisodePickerProps {
+  seasons: SeasonSummary[];
+  currentSeason?: number;
+  currentEpisode?: number;
+  pickerSeason?: number;
+  pickerEpisodes?: Episode[];
+  pickerLoading?: boolean;
+  jumpLoading?: boolean;
+  /** "season:episode" → watched percent (0..100). */
+  episodePercents?: Record<string, number>;
+  onPickerSeasonChange?: (season: number) => void;
+  onJumpEpisode?: (season: number, episode: number) => void;
+  onClose?: () => void;
+  onMenuOpenChange?: (open: boolean) => void;
+}
+
+export function EpisodePickerMenu({
+  seasons,
+  currentSeason,
+  currentEpisode,
+  pickerSeason,
+  pickerEpisodes,
+  pickerLoading,
+  jumpLoading,
+  episodePercents,
+  onPickerSeasonChange,
+  onJumpEpisode,
+  onClose,
+}: EpisodePickerProps) {
+  const effectiveSeason =
+    pickerSeason ?? currentSeason ?? seasons[0]?.seasonNumber ?? 1;
+  const pillsRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [pillsDragging, setPillsDragging] = useState(false);
+  const pillsDrag = useRef<{ startX: number; startScroll: number; dragged: boolean } | null>(
+    null,
+  );
+  const pillsSuppressClick = useRef(false);
+  const wheelTarget = useRef<number | null>(null);
+  const wheelRaf = useRef<number | null>(null);
+
+  // Keep the active season pill in view (manual scrollTo so the wheel/drag
+  // target stays in sync with the animated position).
+  useEffect(() => {
+    const el = pillsRef.current;
+    const pill = el?.querySelector<HTMLElement>('[data-active-season="true"]');
+    if (!el || !pill) return;
+    const max = Math.max(0, el.scrollWidth - el.clientWidth);
+    const left = clamp(pill.offsetLeft - (el.clientWidth - pill.clientWidth) / 2, 0, max);
+    wheelTarget.current = left;
+    el.scrollTo({ left, behavior: "smooth" });
+  }, [effectiveSeason]);
+
+  // Vertical wheel over the pills row scrolls it horizontally, smoothly
+  // eased toward the target instead of jumping per notch.
+  useEffect(() => {
+    const el = pillsRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      const max = Math.max(0, el.scrollWidth - el.clientWidth);
+      const base = wheelTarget.current ?? el.scrollLeft;
+      wheelTarget.current = clamp(base + event.deltaY, 0, max);
+      if (wheelRaf.current !== null) return;
+      const step = () => {
+        const target = wheelTarget.current;
+        if (target === null) {
+          wheelRaf.current = null;
+          return;
+        }
+        const next = el.scrollLeft + (target - el.scrollLeft) * 0.18;
+        el.scrollLeft = Math.abs(target - next) < 0.5 ? target : next;
+        if (el.scrollLeft === target) {
+          wheelTarget.current = null;
+          wheelRaf.current = null;
+          return;
+        }
+        wheelRaf.current = window.requestAnimationFrame(step);
+      };
+      wheelRaf.current = window.requestAnimationFrame(step);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      if (wheelRaf.current !== null) window.cancelAnimationFrame(wheelRaf.current);
+      wheelRaf.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    listRef.current
+      ?.querySelector<HTMLElement>('[data-current-episode="true"]')
+      ?.scrollIntoView({ block: "center" });
+    // Only on mount — the panel remounts every time it is opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <>
+      <div className="mb-2 flex items-center justify-between gap-2 px-1">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/45">
+          Сезон и серия
+        </p>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid h-6 w-6 place-items-center rounded-full text-white/45 transition hover:bg-white/[0.10] hover:text-white"
+            title="Закрыть выбор серий"
+          >
+            <X size={13} />
+          </button>
+        )}
+      </div>
+
+      {/* Season pills (Apple segmented style) — horizontally scrollable,
+          never an overlay dropdown, so the episode list stays put. */}
+      <div
+        ref={pillsRef}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          const el = pillsRef.current;
+          if (!el) return;
+          pillsDrag.current = {
+            startX: event.clientX,
+            startScroll: el.scrollLeft,
+            dragged: false,
+          };
+          wheelTarget.current = null;
+          setPillsDragging(true);
+          // Note: no setPointerCapture — it would retarget the follow-up
+          // click to the container and break plain pill clicks.
+        }}
+        onPointerMove={(event) => {
+          const drag = pillsDrag.current;
+          const el = pillsRef.current;
+          if (!drag || !el) return;
+          const dx = event.clientX - drag.startX;
+          if (Math.abs(dx) > 6) drag.dragged = true;
+          el.scrollLeft = drag.startScroll - dx;
+        }}
+        onPointerUp={() => {
+          if (pillsDrag.current?.dragged) pillsSuppressClick.current = true;
+          pillsDrag.current = null;
+          setPillsDragging(false);
+        }}
+        onPointerCancel={() => {
+          pillsDrag.current = null;
+          setPillsDragging(false);
+        }}
+        onClickCapture={(event) => {
+          if (pillsSuppressClick.current) {
+            event.preventDefault();
+            event.stopPropagation();
+            pillsSuppressClick.current = false;
+          }
+        }}
+        className={cn(
+          "no-scrollbar relative -mx-0.5 flex touch-none select-none gap-1.5 overflow-x-auto px-0.5 pb-2.5 pt-0.5",
+          pillsDragging ? "cursor-grabbing" : "cursor-grab",
+        )}
+      >
+        {seasons.map((item) => {
+          const active = item.seasonNumber === effectiveSeason;
+          return (
+            <button
+              key={item.seasonNumber}
+              type="button"
+              data-active-season={active}
+              title={[
+                item.name && item.name !== `Сезон ${item.seasonNumber}`
+                  ? item.name
+                  : null,
+                `${item.episodeCount} серий`,
+              ]
+                .filter(Boolean)
+                .join(" • ")}
+              onClick={() => onPickerSeasonChange?.(item.seasonNumber)}
+              className={cn(
+                "relative shrink-0 rounded-full px-3 py-1.5 text-[11px] transition active:scale-[0.96]",
+                !active &&
+                  "border border-white/[0.10] bg-white/[0.06] font-medium text-white/55 shadow-[inset_0_1px_0_rgba(255,255,255,0.10)] backdrop-blur hover:bg-white/[0.11] hover:text-white",
+              )}
+            >
+              {active && (
+                <motion.span
+                  layoutId="picker-season-active"
+                  transition={spring}
+                  className="absolute inset-0 rounded-full bg-white shadow-[0_2px_12px_rgba(0,0,0,0.35)]"
+                />
+              )}
+              <span
+                className={cn(
+                  "relative z-10",
+                  active ? "font-semibold text-ink-950" : "font-medium text-white/55",
+                )}
+              >
+                Сезон {item.seasonNumber}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        ref={listRef}
+        className="min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5"
+      >
+        {pickerLoading && !pickerEpisodes?.length ? (
+          <div className="flex items-center justify-center gap-2 py-8 text-[11px] text-white/45">
+            <Spinner size={13} />
+            Загружаем серии…
+          </div>
+        ) : !pickerEpisodes?.length ? (
+          <p className="py-8 text-center text-[11px] text-white/35">
+            В этом сезоне нет серий.
+          </p>
+        ) : (
+          pickerEpisodes.map((item) => {
+            const isCurrent =
+              item.seasonNumber === currentSeason &&
+              item.episodeNumber === currentEpisode;
+            const watched =
+              episodePercents?.[`${item.seasonNumber}:${item.episodeNumber}`];
+            const meta = [
+              item.runtime ? formatRuntime(item.runtime) : null,
+              watched !== undefined && watched >= 1
+                ? `${Math.round(watched)}%`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" • ");
+            return (
+              <button
+                key={`${item.seasonNumber}-${item.episodeNumber}`}
+                type="button"
+                data-current-episode={isCurrent || undefined}
+                disabled={jumpLoading}
+                onClick={() => {
+                  if (!isCurrent) {
+                    onJumpEpisode?.(item.seasonNumber, item.episodeNumber);
+                  }
+                  onClose?.();
+                }}
+                className={cn(
+                  "group relative flex w-full items-center gap-2.5 overflow-hidden rounded-full border px-2 py-1.5 text-left transition disabled:opacity-50",
+                  isCurrent
+                    ? "border-white/[0.14] bg-white/[0.12] text-white"
+                    : "border-transparent text-white/65 hover:border-white/[0.08] hover:bg-white/[0.07] hover:text-white",
+                )}
+              >
+                <span
+                  className={cn(
+                    "grid h-7 w-7 shrink-0 place-items-center rounded-full text-[10px] font-semibold tabular-nums transition",
+                    isCurrent
+                      ? "bg-white text-ink-950"
+                      : "bg-white/[0.08] text-white/55 group-hover:text-white/85",
+                  )}
+                >
+                  {item.episodeNumber}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12px] font-medium leading-tight">
+                    {item.name || `Серия ${item.episodeNumber}`}
+                  </span>
+                  {meta && (
+                    <span className="mt-0.5 block text-[9.5px] text-white/35">
+                      {meta}
+                    </span>
+                  )}
+                </span>
+                {isCurrent ? (
+                  <span className="flex shrink-0 items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[8px] font-bold uppercase tracking-wider text-ink-950">
+                    <Play size={8} className="fill-current" />
+                    сейчас
+                  </span>
+                ) : watched !== undefined && watched >= 97 ? (
+                  <Check size={13} className="shrink-0 text-white/35" />
+                ) : (
+                  <Play
+                    size={12}
+                    className="shrink-0 text-white/30 opacity-0 transition group-hover:opacity-100"
+                  />
+                )}
+                {watched !== undefined && watched > 0 && watched < 97 && (
+                  <span className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-white/[0.08]">
+                    <span
+                      className="block h-full rounded-full bg-white/45"
+                      style={{ width: `${watched}%` }}
+                    />
+                  </span>
+                )}
+              </button>
+            );
+          })
+        )}
+      </div>
+    </>
+  );
+}
+
+export function EpisodePickerButton({
+  seasons,
+  currentSeason,
+  currentEpisode,
+  jumpLoading,
+  onMenuOpenChange,
+  ...rest
+}: EpisodePickerProps) {
+  const [open, setOpen] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const notifyRef = useRef(onMenuOpenChange);
+  notifyRef.current = onMenuOpenChange;
+
+  useEffect(() => {
+    notifyRef.current?.(open);
+  }, [open]);
+
+  useEffect(() => {
+    return () => notifyRef.current?.(false);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  if (!seasons?.length) return null;
+
+  return (
+    <div ref={wrapper} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        title="Сезон и серия"
+        className={cn(
+          "flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-[11.5px] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_4px_16px_-6px_rgba(0,0,0,0.6)] backdrop-blur-xl backdrop-saturate-150 transition active:scale-[0.96]",
+          open
+            ? "border-white/25 bg-white/[0.16] text-white"
+            : "border-white/[0.16] bg-white/[0.09] text-white/75 hover:bg-white/[0.14] hover:text-white",
+        )}
+      >
+        {jumpLoading ? <Spinner size={12} /> : <ListVideo size={15} />}
+        Серии
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: -6, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.97 }}
+            transition={spring}
+            className="absolute right-0 top-full z-[90] mt-2.5 flex max-h-[min(440px,62vh)] w-[330px] flex-col rounded-[28px] border border-white/[0.14] bg-[rgba(22,22,28,0.68)] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_60px_-16px_rgba(0,0,0,0.8)] backdrop-blur-2xl backdrop-saturate-150"
+          >
+            <EpisodePickerMenu
+              {...rest}
+              seasons={seasons}
+              currentSeason={currentSeason}
+              currentEpisode={currentEpisode}
+              jumpLoading={jumpLoading}
+              onClose={() => setOpen(false)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

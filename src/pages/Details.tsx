@@ -1,0 +1,1770 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarDays,
+  Clock3,
+  Download,
+  ExternalLink,
+  Film,
+  Globe2,
+  Heart,
+  Layers,
+  ListVideo,
+  Magnet,
+  Play,
+  Sparkles,
+  Star,
+  Trash2,
+  Tv,
+  Users,
+} from "lucide-react";
+import { api, isTauri } from "../lib/api";
+import type {
+  Episode,
+  MediaItem,
+  Playback,
+  ProviderMatch,
+  ProviderStatus,
+  StreamLink,
+  Translation,
+} from "../lib/types";
+import { useAsync } from "../hooks/useAsync";
+import { useDragScroll } from "../hooks/useDragScroll";
+import { usePlayerStore } from "../store/player";
+import { useLibraryStore } from "../store/library";
+import { useSettings } from "../store/settings";
+import { toast } from "../store/toast";
+import { SourcePanel } from "../components/details/SourcePanel";
+import { EpisodeGrid } from "../components/details/EpisodeGrid";
+import { MediaCard } from "../components/media/MediaCard";
+import { MediaRow } from "../components/media/MediaRow";
+import { AvatarImage, BackdropImage, PosterImage } from "../components/ui/PosterImage";
+import { Button } from "../components/ui/Button";
+import { GlassSelect } from "../components/ui/GlassSelect";
+import { Modal } from "../components/ui/Modal";
+import { Skeleton } from "../components/ui/Skeleton";
+import { Spinner } from "../components/ui/Spinner";
+import { ErrorState } from "../components/ui/StateView";
+import {
+  cn,
+  episodeNeighbour,
+  formatRuntime,
+  formatTime,
+  percent,
+  qualityRank,
+  statusMeta,
+} from "../lib/utils";
+
+const statusOptions = [
+  { value: "watching", label: "Смотрю" },
+  { value: "planned", label: "В планах" },
+  { value: "completed", label: "Просмотрено" },
+  { value: "dropped", label: "Брошено" },
+];
+
+function pickBestStream(list: StreamLink[], preferred: string): StreamLink {
+  return (
+    list.find((stream) => stream.quality === preferred && stream.hdr) ??
+    list.find((stream) => stream.quality === preferred) ??
+    [...list].sort(
+      (a, b) => (qualityRank[b.quality] ?? 0) - (qualityRank[a.quality] ?? 0),
+    )[0]
+  );
+}
+
+export function Details() {
+  const { mediaType: routeType = "movie", id } = useParams();
+  const tmdbId = Number(id);
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const { get } = useSettings();
+  const castScroll = useDragScroll<HTMLDivElement>();
+  const collectionScroll = useDragScroll<HTMLDivElement>();
+  const bump = useLibraryStore((state) => state.bump);
+  const progressVersion = useLibraryStore((state) => state.progressVersion);
+  const libraryVersion = useLibraryStore((state) => state.version);
+  const playback = usePlayerStore((state) => state.playback);
+
+  const detailsQ = useAsync(
+    () => api.details(routeType, tmdbId),
+    [routeType, tmdbId],
+  );
+  const data = detailsQ.data;
+  const type = data?.mediaType ?? (routeType === "movie" ? "movie" : "tv");
+  const isTv = type === "tv";
+
+  // Deep links (ContinueCard / manual URLs) may carry an explicit target;
+  // otherwise browsing always starts from the first season / first episode.
+  const [season, setSeason] = useState(() => Number(params.get("season")) || 0);
+  const [episode, setEpisode] = useState(() => Number(params.get("episode")) || 0);
+
+  const seasonList = useMemo(() => {
+    const list = data?.seasons ?? [];
+    if (list.length <= 1) return list;
+    const filtered = list.filter((item) => item.seasonNumber > 0);
+    return filtered.length ? filtered : list;
+  }, [data]);
+
+  const effectiveSeason = isTv ? season || seasonList[0]?.seasonNumber || 1 : 0;
+  const effectiveEpisode = isTv ? episode || 1 : 0;
+
+  const episodesQ = useAsync(
+    () =>
+      isTv && effectiveSeason > 0
+        ? api.season(tmdbId, effectiveSeason)
+        : Promise.resolve<Episode[]>([]),
+    [isTv, tmdbId, effectiveSeason],
+    { keepPrevious: true },
+  );
+  const episodes = episodesQ.data ?? [];
+
+  const libraryQ = useAsync(
+    () => api.libraryGet(tmdbId, type),
+    [tmdbId, type, libraryVersion],
+  );
+  const entry = libraryQ.data;
+
+  const progressQ = useAsync(
+    () => api.progressForTitle(tmdbId, type),
+    [tmdbId, type, progressVersion],
+  );
+
+  const progressMap = useMemo(() => {
+    const map = new Map<string, NonNullable<typeof progressQ.data>[number]>();
+    for (const item of progressQ.data ?? []) {
+      map.set(`${item.mediaType}:${item.season}:${item.episode}`, item);
+    }
+    return map;
+  }, [progressQ.data]);
+
+  const latestProgress = useMemo(() => {
+    const rows = progressQ.data ?? [];
+    return [...rows].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0] ?? null;
+  }, [progressQ.data]);
+
+  const currentProgress = progressMap.get(
+    `${type}:${effectiveSeason}:${effectiveEpisode}`,
+  );
+
+  const movieProgress = progressMap.get(`${type}:0:0`);
+
+  /** Where "Продолжить" should land for series:
+      the latest episode with a position (resumed), or — when that episode
+      was finished (>=97%) — the next episode after it. Null when the show
+      was never started or fully finished, meaning a fresh start at S01E01. */
+  const continueTarget = useMemo(() => {
+    if (!isTv || !latestProgress) return null;
+    const finished =
+      latestProgress.duration > 0 &&
+      latestProgress.position / latestProgress.duration >= 0.97;
+    if (!finished) {
+      return {
+        season: latestProgress.season,
+        episode: latestProgress.episode,
+        resume: latestProgress.position > 5 ? latestProgress.position : 0,
+      };
+    }
+    const next = episodeNeighbour(
+      seasonList,
+      latestProgress.season,
+      latestProgress.episode,
+      1,
+    );
+    return next ? { ...next, resume: 0 } : null;
+  }, [isTv, latestProgress, seasonList]);
+
+  const hasAnyProgress = (progressQ.data?.length ?? 0) > 0;
+  const firstSeasonNumber = seasonList[0]?.seasonNumber ?? 1;
+
+  /* --------------------------------------------------------------- sources */
+  const [searching, setSearching] = useState(false);
+  const [statuses, setStatuses] = useState<ProviderStatus[] | null>(null);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const [selectedProvider, setSelectedProvider] = useState<string | null>(null);
+  const [selectedMatch, setSelectedMatch] = useState<ProviderMatch | null>(null);
+  const [translations, setTranslations] = useState<Translation[]>([]);
+  const [translationsLoading, setTranslationsLoading] = useState(false);
+  const [selectedTranslation, setSelectedTranslation] = useState<Translation | null>(
+    null,
+  );
+  const [streams, setStreams] = useState<StreamLink[]>([]);
+  const [streamsLoading, setStreamsLoading] = useState(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  // Sources live in a corner dropdown panel, not in the page flow.
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [sourcesAnchor, setSourcesAnchor] = useState<{ top: number; right: number } | null>(
+    null,
+  );
+  const sourcesPanelRef = useRef<HTMLDivElement>(null);
+  const sourcesTriggerRef = useRef<HTMLDivElement>(null);
+  const autoStarted = useRef(false);
+  const wasPlaying = useRef(false);
+
+  const [directOpen, setDirectOpen] = useState(false);
+  const [directUrl, setDirectUrl] = useState("");
+  const [torrentOpen, setTorrentOpen] = useState(false);
+  const [magnet, setMagnet] = useState("");
+  const [addingTorrent, setAddingTorrent] = useState(false);
+
+  useEffect(() => {
+    if (!seasonList.length) return;
+    if (!seasonList.some((item) => item.seasonNumber === season)) {
+      setSeason(seasonList[0].seasonNumber);
+      setEpisode(0);
+    }
+  }, [seasonList, season]);
+
+  useEffect(() => {
+    if (!isTv) return;
+    if (!episodes.length) return;
+    if (!episodes.some((item) => item.episodeNumber === episode)) {
+      setEpisode(episodes[0].episodeNumber);
+    }
+  }, [isTv, episodes, episode]);
+
+  useEffect(() => {
+    if (!data) return;
+    const next = new URLSearchParams(params);
+    if (isTv) {
+      const s = String(effectiveSeason);
+      const e = String(effectiveEpisode);
+      if (next.get("season") !== s) next.set("season", s);
+      if (next.get("episode") !== e) next.set("episode", e);
+    } else {
+      next.delete("season");
+      next.delete("episode");
+    }
+    if (next.toString() !== params.toString()) {
+      setParams(next, { replace: true });
+    }
+  }, [data, isTv, effectiveSeason, effectiveEpisode, params, setParams]);
+
+  useEffect(() => {
+    if (playback) {
+      wasPlaying.current = true;
+    } else if (wasPlaying.current) {
+      wasPlaying.current = false;
+      progressQ.reload();
+    }
+  }, [playback, progressQ]);
+
+  const streamCache = useRef(new Map<string, StreamLink[]>());
+
+  const fetchStreams = useCallback(
+    async (providerId: string, urlStr: string, s: number, e: number): Promise<StreamLink[]> => {
+      const key = `${providerId}|${urlStr}|${s}|${e}`;
+      const cached = streamCache.current.get(key);
+      if (cached) return cached;
+      const list = await api.providerStreams({
+        provider: providerId,
+        url: urlStr,
+        season: isTv ? s : undefined,
+        episode: isTv ? e : undefined,
+      });
+      const seen = new Set<string>();
+      const unique = list.filter((stream) => {
+        if (seen.has(stream.url)) return false;
+        seen.add(stream.url);
+        return true;
+      });
+      streamCache.current.set(key, unique);
+      return unique;
+    },
+    [isTv],
+  );
+
+  const pickTranslation = useCallback(
+    (list: Translation[]): Translation | null => {
+      if (!list.length) return null;
+      const prefSetting = get("audio_language", "auto");
+      const meta = get("metadata_language", "uk-UA");
+      const order =
+        prefSetting === "uk"
+          ? ["uk", "ru", "original"]
+          : prefSetting === "ru"
+            ? ["ru", "uk", "original"]
+            : prefSetting === "original"
+              ? ["original", "uk", "ru"]
+              : meta.toLowerCase().startsWith("ru")
+                ? ["ru", "uk", "original"]
+                : ["uk", "ru", "original"];
+      const classify = (t: Translation): string => {
+        const text = `${t.name} ${t.kind}`.toLowerCase();
+        if (t.kind === "sub" || text.includes("суб")) return "sub";
+        if (text.includes("україн") || text.includes("украин")) return "uk";
+        if (text.includes("рус") || text.includes("російськ")) return "ru";
+        if (t.kind === "original" || text.includes("ориг") || text.includes("original") || text.includes("eng")) return "original";
+        return "voice";
+      };
+      const scored = list.map((t) => {
+        const kind = classify(t);
+        const idx = order.indexOf(kind);
+        let score = idx >= 0 ? (order.length - idx) * 10 : 0;
+        if (kind === "voice") score += 5;
+        if (t.kind === "voice") score += 3;
+        return { t, score };
+      });
+      scored.sort((a, b) => b.score - a.score);
+      return scored[0].t;
+    },
+    [get],
+  );
+
+  const scoreStatusMatch = useCallback(
+    (status: ProviderStatus, match: ProviderMatch): number => {
+      const providerBonus: Record<string, number> = {
+        eneyida: 80,
+        uakino: 80,
+        kodik: 30,
+        torrserver: 20,
+        // VidSrc embed URLs are synthetic (title/year copied from the query)
+        // and usually gated — never let them outrank a real catalogue hit.
+        vidsrc: -30,
+      };
+      let score = providerBonus[status.provider] ?? 0;
+      const norm = (v?: string | null) =>
+        (v || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      const title = norm(match.title);
+      const note = norm(match.note);
+      const qTitles = [norm(data?.title), norm(data?.originalTitle)].filter(Boolean);
+      if (qTitles.includes(title)) score += 120;
+      else if (qTitles.some((q) => title.includes(q) || q.includes(title))) score += 60;
+      if (qTitles.includes(note)) score += 40;
+      else if (qTitles.some((q) => note && note.includes(q))) score += 25;
+      if (data?.year && match.year) score += data.year === match.year ? 25 : -15;
+      return score;
+    },
+    [data],
+  );
+
+  const buildAlternates = useCallback(
+    async (
+      providerId: string,
+      current: Translation,
+      all: Translation[],
+      matchUrl: string,
+      s: number,
+      e: number,
+    ): Promise<StreamLink[] | undefined> => {
+      const others = all.filter((t) => t.url !== current.url).slice(0, 3);
+      if (!others.length) return undefined;
+      const out: StreamLink[] = [];
+      for (const tr of others) {
+        try {
+          const list = await fetchStreams(providerId, tr.url || matchUrl, s, e);
+          if (list.length) {
+            const best = pickBestStream(list, get("default_quality", "1080p"));
+            out.push({ ...best, voice: tr.name });
+          }
+        } catch {
+          /* alternate voice is best-effort */
+        }
+      }
+      return out.length ? out : undefined;
+    },
+    [fetchStreams, get],
+  );
+
+  const runSearch = useCallback(
+    async (seasonArg = effectiveSeason, episodeArg = effectiveEpisode) => {
+      if (!data) return null;
+      if (!isTauri()) {
+        setSourceError("Поиск источников доступен только в настольном приложении.");
+        return null;
+      }
+      setSearching(true);
+      setSourceError(null);
+      setStatuses(null);
+      setStreams([]);
+      setStreamError(null);
+      setSelectedProvider(null);
+      setSelectedMatch(null);
+      setTranslations([]);
+      setSelectedTranslation(null);
+      try {
+        const list = await api.providerSearch({
+          title: data.title,
+          originalTitle: data.originalTitle,
+          year: data.year,
+          tmdbId: data.id,
+          mediaType: type,
+          season: isTv ? seasonArg : undefined,
+          episode: isTv ? episodeArg : undefined,
+        });
+        setStatuses(list);
+        const matches = list.reduce((total, status) => total + status.matches.length, 0);
+        if (matches === 0) {
+          toast(
+            "Источники не нашли совпадений",
+            "info",
+            "Попробуйте прямую ссылку или добавьте торрент в TorrServer.",
+          );
+        }
+        return list;
+      } catch (error) {
+        setSourceError(String(error));
+        toast("Не удалось выполнить поиск", "error", String(error));
+      } finally {
+        setSearching(false);
+      }
+    },
+    [data, type, isTv, effectiveSeason, effectiveEpisode],
+  );
+
+  const loadStreams = useCallback(
+    async (
+      providerId: string,
+      match: ProviderMatch,
+      translation: Translation,
+      s = effectiveSeason,
+      e = effectiveEpisode,
+    ): Promise<StreamLink[]> => {
+      setSelectedTranslation(translation);
+      setStreams([]);
+      setStreamError(null);
+      setStreamsLoading(true);
+      try {
+        const unique = await fetchStreams(providerId, translation.url || match.url, s, e);
+        setStreams(unique);
+        if (unique.length === 0) {
+          const message = "Источник не вернул ни одного потока.";
+          setStreamError(message);
+          toast("Пустой ответ источника", "error", message);
+        }
+        return unique;
+      } catch (error) {
+        setStreamError(String(error));
+        toast("Не удалось получить поток", "error", String(error));
+        return [];
+      } finally {
+        setStreamsLoading(false);
+      }
+    },
+    [effectiveSeason, effectiveEpisode, isTv, fetchStreams],
+  );
+
+  const selectMatch = useCallback(
+    async (status: ProviderStatus, match: ProviderMatch) => {
+      setSelectedProvider(status.provider);
+      setSelectedMatch(match);
+      setTranslations([]);
+      setSelectedTranslation(null);
+      setStreams([]);
+      setStreamError(null);
+      setTranslationsLoading(true);
+      try {
+        const list = await api.providerTranslations(status.provider, match.url);
+        setTranslations(list);
+        if (list.length === 1) {
+          await loadStreams(status.provider, match, list[0]);
+        } else if (list.length === 0) {
+          setStreamError("У источника нет озвучек для этого тайтла.");
+        }
+      } catch (error) {
+        setSourceError(String(error));
+        toast("Не удалось получить озвучки", "error", String(error));
+      } finally {
+        setTranslationsLoading(false);
+      }
+    },
+    [loadStreams],
+  );
+
+  const selectTranslation = useCallback(
+    async (translation: Translation) => {
+      if (!selectedProvider || !selectedMatch) return;
+      await loadStreams(selectedProvider, selectedMatch, translation);
+    },
+    [selectedProvider, selectedMatch, loadStreams],
+  );
+
+  const changeSeason = useCallback(
+    async (value: string) => {
+      const nextSeason = Number(value);
+      if (!Number.isFinite(nextSeason)) return;
+      setSeason(nextSeason);
+      setEpisode(0);
+      if (selectedProvider && selectedMatch && selectedTranslation) {
+        try {
+          const list = await api.season(tmdbId, nextSeason);
+          const first = list[0]?.episodeNumber ?? 1;
+          setEpisode(first);
+          await loadStreams(
+            selectedProvider,
+            selectedMatch,
+            selectedTranslation,
+            nextSeason,
+            first,
+          );
+        } catch {
+          /* keep the season switch even if episode metadata fails */
+        }
+      }
+    },
+    [tmdbId, selectedProvider, selectedMatch, selectedTranslation, loadStreams],
+  );
+
+  const changeEpisode = useCallback(
+    (value: number) => {
+      setEpisode(value);
+      if (selectedProvider && selectedMatch && selectedTranslation) {
+        void loadStreams(
+          selectedProvider,
+          selectedMatch,
+          selectedTranslation,
+          effectiveSeason,
+          value,
+        );
+      }
+    },
+    [
+      selectedProvider,
+      selectedMatch,
+      selectedTranslation,
+      loadStreams,
+      effectiveSeason,
+    ],
+  );
+
+  const buildMedia = useCallback((): MediaItem | null => {
+    if (!data) return null;
+    return {
+      id: data.id,
+      mediaType: data.mediaType,
+      title: data.title,
+      originalTitle: data.originalTitle,
+      overview: data.overview,
+      poster: data.poster,
+      backdrop: data.backdrop,
+      year: data.year,
+      rating: data.rating,
+      isAnime: data.isAnime,
+      popularity: 0,
+    };
+  }, [data]);
+
+  const resumeFor = useCallback(
+    (s: number, e: number) => {
+      const item = progressMap.get(`${type}:${s}:${e}`);
+      if (!item) return undefined;
+      if (item.duration > 0 && item.position / item.duration >= 0.97) return undefined;
+      return item.position > 5 ? item : undefined;
+    },
+    [progressMap, type],
+  );
+
+  const playStream = useCallback(
+    async (
+      stream: StreamLink,
+      list: StreamLink[],
+      options: {
+        startAt?: number;
+        season?: number;
+        episode?: number;
+        canNext?: boolean;
+        alternates?: StreamLink[];
+        voiceLabel?: string;
+        providerId?: string;
+        translation?: Translation;
+        matchUrl?: string;
+        episodeTitle?: string;
+        allTranslations?: Translation[];
+      } = {},
+    ): Promise<void> => {
+      const media = buildMedia();
+      if (!media) return;
+      const s = options.season ?? effectiveSeason;
+      const e = options.episode ?? effectiveEpisode;
+      const resume = resumeFor(s, e);
+      const startAt = options.startAt ?? resume?.position ?? 0;
+      const episodeTitle =
+        options.episodeTitle ??
+        (s === effectiveSeason
+          ? episodes.find((item) => item.episodeNumber === e)?.name
+          : undefined);
+      const providerId = options.providerId ?? selectedProvider;
+      const translation = options.translation ?? selectedTranslation;
+      const matchUrl =
+        translation?.url || options.matchUrl || selectedMatch?.url || "";
+      const allTranslations = options.allTranslations ?? translations;
+      const wantsEpisodes =
+        options.canNext ?? Boolean(providerId && translation && matchUrl);
+      // VidSrc embed URLs are synthetic per-episode pages — jumping the
+      // generic stream endpoint cannot rebuild them, so no picker there.
+      const jumpable = Boolean(
+        isTv && wantsEpisodes && providerId && translation && matchUrl && providerId !== "vidsrc",
+      );
+
+      let alternates = options.alternates;
+      if (
+        !alternates &&
+        providerId &&
+        translation &&
+        allTranslations.length > 1 &&
+        stream.provider === providerId
+      ) {
+        alternates = await buildAlternates(
+          providerId,
+          translation,
+          allTranslations,
+          options.matchUrl || selectedMatch?.url || "",
+          s,
+          e,
+        );
+      }
+
+      const currentStream: StreamLink = {
+        ...stream,
+        voice: options.voiceLabel ?? translation?.name ?? stream.voice,
+      };
+
+      /** Build a full Playback for any episode of this title/source/dub.
+          Wired recursively so next/prev/jump keep working down the chain. */
+      const buildEpisode = async (
+        ts: number,
+        te: number,
+      ): Promise<Playback | null> => {
+        if (!providerId || !translation || !matchUrl) return null;
+        try {
+          const fetched = await fetchStreams(providerId, matchUrl, ts, te);
+          if (!fetched.length) return null;
+          const best = pickBestStream(fetched, get("default_quality", "1080p"));
+          let title: string | undefined;
+          try {
+            const items = await api.season(tmdbId, ts);
+            title =
+              items.find((item) => item.episodeNumber === te)?.name || undefined;
+          } catch {
+            title = undefined;
+          }
+          const alt =
+            allTranslations.length > 1
+              ? await buildAlternates(
+                  providerId,
+                  translation,
+                  allTranslations,
+                  options.matchUrl || selectedMatch?.url || "",
+                  ts,
+                  te,
+                )
+              : undefined;
+          const resumeItem = resumeFor(ts, te);
+          const nNext = episodeNeighbour(seasonList, ts, te, 1);
+          const nPrev = episodeNeighbour(seasonList, ts, te, -1);
+          return {
+            media,
+            stream: { ...best, voice: translation.name },
+            streams: fetched,
+            alternates: alt,
+            startedAt: resumeItem?.position ?? 0,
+            season: ts,
+            episode: te,
+            episodeTitle: title,
+            seasons: seasonList,
+            next:
+              jumpable && nNext
+                ? () => buildEpisode(nNext.season, nNext.episode)
+                : undefined,
+            prev:
+              jumpable && nPrev
+                ? () => buildEpisode(nPrev.season, nPrev.episode)
+                : undefined,
+            jumpTo: jumpable
+              ? (js: number, je: number) => buildEpisode(js, je)
+              : undefined,
+          };
+        } catch {
+          return null;
+        }
+      };
+
+      const nNext = episodeNeighbour(seasonList, s, e, 1);
+      const nPrev = episodeNeighbour(seasonList, s, e, -1);
+
+      usePlayerStore.getState().open({
+        media,
+        stream: currentStream,
+        streams: list,
+        alternates,
+        startedAt: startAt,
+        season: isTv ? s : 0,
+        episode: isTv ? e : 0,
+        episodeTitle,
+        seasons: isTv ? seasonList : undefined,
+        next:
+          jumpable && nNext
+            ? () => buildEpisode(nNext.season, nNext.episode)
+            : undefined,
+        prev:
+          jumpable && nPrev
+            ? () => buildEpisode(nPrev.season, nPrev.episode)
+            : undefined,
+        jumpTo: jumpable ? (js: number, je: number) => buildEpisode(js, je) : undefined,
+      });
+    },
+    [
+      buildMedia,
+      effectiveSeason,
+      effectiveEpisode,
+      resumeFor,
+      episodes,
+      selectedProvider,
+      selectedTranslation,
+      selectedMatch,
+      translations,
+      buildAlternates,
+      fetchStreams,
+      seasonList,
+      tmdbId,
+      get,
+      isTv,
+    ],
+  );
+
+  /** Automatically pick the best source + preferred dub and start playback.
+      If the top candidate fails (e.g. VidSrc Turnstile gate), fall through
+      to the next-best matches instead of giving up. */
+  const openBest = async (
+    list: ProviderStatus[],
+    s = effectiveSeason,
+    e = effectiveEpisode,
+  ): Promise<boolean> => {
+    const candidates: { status: ProviderStatus; match: ProviderMatch; score: number }[] = [];
+    for (const status of list) {
+      if (!status.ok) continue;
+      for (const match of status.matches) {
+        candidates.push({ status, match, score: scoreStatusMatch(status, match) });
+      }
+    }
+    candidates.sort((a, b) => b.score - a.score);
+
+    let attempts = 0;
+    for (const best of candidates) {
+      if (attempts >= 4) break;
+      attempts += 1;
+      setSelectedProvider(best.status.provider);
+      setSelectedMatch(best.match);
+      setStreamError(null);
+      setSourceError(null);
+      try {
+        const trs = await api.providerTranslations(best.status.provider, best.match.url);
+        setTranslations(trs);
+        const tr = pickTranslation(trs);
+        if (!tr) continue;
+        const fetched = await loadStreams(best.status.provider, best.match, tr, s, e);
+        if (!fetched.length) continue;
+        const alternates = await buildAlternates(best.status.provider, tr, trs, best.match.url, s, e);
+        await playStream(pickBestStream(fetched, get("default_quality", "1080p")), fetched, {
+          season: s,
+          episode: e,
+          alternates,
+          voiceLabel: tr.name,
+          providerId: best.status.provider,
+          translation: tr,
+          matchUrl: best.match.url,
+          allTranslations: trs,
+        });
+        return true;
+      } catch (error) {
+        setStreamError(String(error));
+        continue;
+      }
+    }
+    return false;
+  };
+
+  /** First playable episode of the first season — the only correct target
+      for a brand-new viewing session (never whatever is browsed below). */
+  const resolveFreshTarget = useCallback(async () => {
+    if (!isTv) return { season: 0, episode: 0 };
+    const s = firstSeasonNumber;
+    let e = 1;
+    try {
+      const list =
+        s === effectiveSeason && episodes.length
+          ? episodes
+          : await api.season(tmdbId, s);
+      e = list[0]?.episodeNumber ?? 1;
+    } catch {
+      e = 1;
+    }
+    return { season: s, episode: e };
+  }, [isTv, firstSeasonNumber, effectiveSeason, episodes, tmdbId]);
+
+  /** Play a concrete target episode, reusing an already-selected source/dub
+      when possible and falling back to search + autopick otherwise. */
+  const playTarget = useCallback(
+    async (s: number, e: number) => {
+      if (!isTauri()) {
+        toast("Воспроизведение доступно в приложении", "info", "Запустите XANAX Cinema через Tauri.");
+        return;
+      }
+      if (isTv) {
+        setSeason(s);
+        setEpisode(e);
+      }
+      const isCurrentSelection =
+        !isTv || (s === effectiveSeason && e === effectiveEpisode);
+      if (isCurrentSelection && streams.length > 0) {
+        await playStream(pickBestStream(streams, get("default_quality", "1080p")), streams, {
+          season: isTv ? s : undefined,
+          episode: isTv ? e : undefined,
+        });
+        return;
+      }
+      if (selectedProvider && selectedMatch && selectedTranslation) {
+        const list = await loadStreams(
+          selectedProvider,
+          selectedMatch,
+          selectedTranslation,
+          isTv ? s : undefined,
+          isTv ? e : undefined,
+        );
+        if (list.length > 0) {
+          let title: string | undefined;
+          if (isTv && s !== effectiveSeason) {
+            try {
+              const items = await api.season(tmdbId, s);
+              title = items.find((item) => item.episodeNumber === e)?.name || undefined;
+            } catch {
+              title = undefined;
+            }
+          }
+          await playStream(pickBestStream(list, get("default_quality", "1080p")), list, {
+            season: isTv ? s : undefined,
+            episode: isTv ? e : undefined,
+            episodeTitle: title,
+          });
+        }
+        return;
+      }
+      const searched =
+        isCurrentSelection && statuses
+          ? statuses
+          : await runSearch(isTv ? s : undefined, isTv ? e : undefined);
+      if (searched && searched.length) {
+        const opened = await openBest(
+          searched,
+          isTv ? s : undefined,
+          isTv ? e : undefined,
+        );
+        if (opened) return;
+      }
+      setSourcesOpen(true);
+      toast(
+        "Автоподбор не нашёл поток",
+        "info",
+        "Откройте «Источники» в правом верхнем углу или вставьте прямую ссылку.",
+      );
+    },
+    [
+      isTv,
+      effectiveSeason,
+      effectiveEpisode,
+      streams,
+      playStream,
+      get,
+      selectedProvider,
+      selectedMatch,
+      selectedTranslation,
+      loadStreams,
+      statuses,
+      runSearch,
+      openBest,
+      tmdbId,
+    ],
+  );
+
+  /** Main hero button: resume the latest episode when there is watch
+      progress, otherwise start strictly from the first season/episode. */
+  const primaryPlay = useCallback(async () => {
+    if (!isTv) {
+      await playTarget(0, 0);
+      return;
+    }
+    if (continueTarget) {
+      await playTarget(continueTarget.season, continueTarget.episode);
+      return;
+    }
+    const fresh = await resolveFreshTarget();
+    await playTarget(fresh.season, fresh.episode);
+  }, [isTv, continueTarget, resolveFreshTarget, playTarget]);
+
+  /** Explicit play of a browsed episode (episode card ▶ button). */
+  const playEpisodeNow = useCallback(
+    async (ep: number) => {
+      if (!isTv) return;
+      await playTarget(effectiveSeason, ep);
+    },
+    [isTv, effectiveSeason, playTarget],
+  );
+
+  // Keep the sources panel glued to its trigger button while the page
+  // scrolls: recompute the anchor from the trigger rect on scroll/resize.
+  useEffect(() => {
+    if (!sourcesOpen) return;
+    const updateAnchor = () => {
+      const rect = sourcesTriggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      setSourcesAnchor({
+        top: Math.max(58, rect.bottom + 10),
+        right: Math.max(12, window.innerWidth - rect.right),
+      });
+    };
+    updateAnchor();
+    const scroller = document.querySelector("main");
+    scroller?.addEventListener("scroll", updateAnchor, { passive: true });
+    window.addEventListener("resize", updateAnchor);
+    return () => {
+      scroller?.removeEventListener("scroll", updateAnchor);
+      window.removeEventListener("resize", updateAnchor);
+    };
+  }, [sourcesOpen]);
+
+  // Close the sources dropdown on outside click / Escape.
+  useEffect(() => {
+    if (!sourcesOpen) return;
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (
+        sourcesPanelRef.current?.contains(target) ||
+        sourcesTriggerRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setSourcesOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSourcesOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [sourcesOpen]);
+
+  useEffect(() => {
+    if (!data || autoStarted.current) return;
+    const wantsPlay = params.get("play") === "1";
+    const wantsResume = params.get("resume") === "1";
+    if (!wantsPlay && !wantsResume) return;
+    if (wantsResume && progressQ.loading) return;
+    autoStarted.current = true;
+
+    void (async () => {
+      if (!isTv) {
+        await playTarget(0, 0);
+        return;
+      }
+      const urlSeason = Number(params.get("season")) || 0;
+      const urlEpisode = Number(params.get("episode")) || 0;
+      let target: { season: number; episode: number };
+      if (wantsResume && continueTarget) {
+        target = continueTarget;
+      } else if (urlSeason > 0 && urlEpisode > 0) {
+        // Explicit deep-link target (resume links, manual URLs).
+        target = { season: urlSeason, episode: urlEpisode };
+      } else {
+        // Fresh "Смотреть" from hero/library = first season, first episode.
+        target = await resolveFreshTarget();
+      }
+      await playTarget(target.season, target.episode);
+    })();
+  }, [
+    data,
+    params,
+    progressQ.loading,
+    continueTarget,
+    isTv,
+    resolveFreshTarget,
+    playTarget,
+  ]);
+
+  /* --------------------------------------------------------------- library */
+  const saveLibrary = useCallback(
+    async (status: string, favorite: boolean) => {
+      if (!data) return;
+      if (!isTauri()) {
+        toast("Библиотека доступна в приложении", "info");
+        return;
+      }
+      try {
+        await api.libraryUpsert({
+          tmdbId: data.id,
+          mediaType: data.mediaType,
+          title: data.title,
+          poster: data.poster,
+          backdrop: data.backdrop,
+          year: data.year,
+          rating: data.rating,
+          status: status as never,
+          favorite,
+        });
+        bump();
+        toast("Библиотека обновлена", "success", data.title);
+      } catch (error) {
+        toast("Не удалось сохранить", "error", String(error));
+      }
+    },
+    [data, bump],
+  );
+
+  const removeLibrary = useCallback(async () => {
+    if (!data) return;
+    try {
+      await api.libraryRemove(data.id, data.mediaType);
+      bump();
+      toast("Удалено из библиотеки", "info", data.title);
+    } catch (error) {
+      toast("Не удалось удалить", "error", String(error));
+    }
+  }, [data, bump]);
+
+  const toggleFavorite = useCallback(() => {
+    if (!data) return;
+    if (!entry) {
+      void saveLibrary("planned", true);
+      return;
+    }
+    void saveLibrary(entry.status, !entry.favorite);
+  }, [data, entry, saveLibrary]);
+
+  /* ---------------------------------------------------------------- torrent */
+  const addTorrent = useCallback(async () => {
+    if (!data) return;
+    const link = magnet.trim();
+    if (!link.startsWith("magnet:") && !link.startsWith("http")) {
+      toast("Нужна magnet-ссылка или HTTP-ссылка", "error");
+      return;
+    }
+    setAddingTorrent(true);
+    try {
+      const result = await api.torrAdd({ link });
+      if (!result.hash) {
+        toast(
+          "TorrServer не вернул hash",
+          "error",
+          "Проверьте, что TorrServer запущен, и обновите список вручную.",
+        );
+        return;
+      }
+      const url = `torrserv://${result.hash}`;
+      const match: ProviderMatch = {
+        id: result.hash,
+        title: data.title,
+        url,
+        year: data.year,
+        poster: data.poster,
+        note: "Добавлено в TorrServer",
+      };
+      const translation: Translation = {
+        id: url,
+        name: "TorrServer • Original",
+        kind: "original",
+        url,
+      };
+      setSelectedProvider("torrserver");
+      setSelectedMatch(match);
+      setTranslations([translation]);
+      setSelectedTranslation(translation);
+      setTorrentOpen(false);
+      setMagnet("");
+      toast("Торрент добавлен", "success", "Ищем видеофайлы в TorrServer…");
+      await loadStreams("torrserver", match, translation);
+    } catch (error) {
+      toast("Не удалось добавить торрент", "error", String(error));
+    } finally {
+      setAddingTorrent(false);
+    }
+  }, [data, magnet, loadStreams]);
+
+  const playDirect = useCallback(() => {
+    const url = directUrl.trim();
+    if (!url.startsWith("http")) {
+      toast("Введите корректную HTTP(S)-ссылку", "error");
+      return;
+    }
+    const link: StreamLink = {
+      url,
+      quality: "Auto",
+      kind: url.includes(".m3u8") ? "hls" : "file",
+      provider: "direct",
+      voice: "Direct URL",
+      headers: [],
+      subtitles: [],
+      label: null,
+      hdr: false,
+    };
+    setDirectOpen(false);
+    playStream(link, [link], { startAt: 0, canNext: false });
+  }, [directUrl, playStream]);
+
+  /* ------------------------------------------------------------------- meta */
+  const trailer = data?.videos.find(
+    (video) => video.site.toLowerCase() === "youtube" && video.kind === "Trailer",
+  );
+  const recommended = useMemo(() => {
+    const seen = new Set<number>();
+    return [...(data?.recommendations ?? []), ...(data?.similar ?? [])].filter(
+      (item) => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      },
+    );
+  }, [data]);
+
+  // Progress bar in the hero reflects the episode the main button will
+  // actually play (continue target for series, the movie itself otherwise).
+  const heroProgress = isTv
+    ? continueTarget
+      ? progressMap.get(`${type}:${continueTarget.season}:${continueTarget.episode}`)
+      : undefined
+    : movieProgress;
+  const progressPercent = heroProgress
+    ? percent(heroProgress.position, heroProgress.duration)
+    : currentProgress
+      ? percent(currentProgress.position, currentProgress.duration)
+      : 0;
+
+  // Franchise/trilogy parts in release order + the next installment.
+  const collectionParts = useMemo(() => {
+    const parts = data?.collection?.parts ?? [];
+    return [...parts].sort((a, b) => {
+      const yearDiff = Number(a.year ?? 0) - Number(b.year ?? 0);
+      return yearDiff !== 0 ? yearDiff : a.id - b.id;
+    });
+  }, [data]);
+  const collectionIndex = collectionParts.findIndex((part) => part.id === data?.id);
+  const nextPart =
+    collectionIndex >= 0 && collectionIndex < collectionParts.length - 1
+      ? collectionParts[collectionIndex + 1]
+      : null;
+
+  if (detailsQ.loading) {
+    return <DetailsSkeleton />;
+  }
+
+  if (detailsQ.error || !data) {
+    return (
+      <div className="mx-auto max-w-3xl px-7 py-16">
+        <ErrorState
+          title="Не удалось открыть тайтл"
+          message={detailsQ.error ?? "TMDB не вернул данные."}
+          onRetry={detailsQ.reload}
+          action={
+            <Button size="sm" variant="soft" onClick={() => navigate("/")}>
+              На главную
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-[1560px] px-7 pb-20 pt-5">
+      <button
+        type="button"
+        onClick={() => navigate(-1)}
+        className="mb-4 flex items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.03] px-3 py-1.5 text-[11px] font-medium text-white/45 transition hover:bg-white/[0.07] hover:text-white/85"
+      >
+        <ArrowLeft size={12} />
+        Назад
+      </button>
+
+      <motion.section
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+        className="relative overflow-hidden rounded-[30px] border border-white/[0.07] bg-ink-900 shadow-[0_50px_120px_-60px_rgba(0,0,0,1)]"
+      >
+        <BackdropImage src={data.backdrop || data.poster} title={data.title} />
+        <div className="absolute inset-0 bg-gradient-to-r from-ink-950 via-ink-950/82 to-ink-950/45" />
+        <div className="absolute inset-0 bg-gradient-to-t from-ink-950 via-ink-950/30 to-transparent" />
+        <div className="pointer-events-none absolute -right-20 top-0 h-[420px] w-[420px] rounded-full bg-white/[0.04] blur-[120px]" />
+
+        <div className="relative flex flex-col gap-7 p-7 lg:flex-row lg:items-end lg:p-9">
+          <motion.div
+            initial={{ opacity: 0, y: 22, rotate: -1.5 }}
+            animate={{ opacity: 1, y: 0, rotate: 0 }}
+            transition={{ delay: 0.08, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+            className="w-[190px] shrink-0 overflow-hidden rounded-[22px] shadow-[0_40px_90px_-30px_rgba(0,0,0,1)] ring-1 ring-white/10 sm:w-[218px]"
+          >
+            <PosterImage
+              src={data.poster}
+              title={data.title}
+              className="aspect-[2/3] w-full"
+              rounded="rounded-[22px]"
+              eager
+            />
+          </motion.div>
+
+          <div className="min-w-0 flex-1 pb-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {data.isAnime && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-aura-300/25 bg-aura-400/10 px-2 py-1 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-aura-200">
+                  <Sparkles size={9} />
+                  Аниме
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-1 text-[9.5px] font-medium uppercase tracking-[0.12em] text-white/45">
+                {isTv ? <Tv size={9} /> : <Film size={9} />}
+                {isTv ? "Сериал" : "Фильм"}
+              </span>
+              {data.certification && (
+                <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-1 text-[9.5px] font-semibold text-white/45">
+                  {data.certification}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-1 text-[9.5px] font-semibold text-white/75">
+                <Star size={9} className="fill-white/60 text-white/60" />
+                {data.rating > 0 ? data.rating.toFixed(1) : "—"}
+                <span className="font-normal text-white/35">
+                  ({(data.votes / 1000).toFixed(1)}k)
+                </span>
+              </span>
+            </div>
+
+            <h1 className="mt-3 text-balance font-display text-[clamp(30px,3.6vw,50px)] font-semibold leading-[0.98] tracking-[-0.045em] text-white">
+              <span className="metal-text">{data.title}</span>
+            </h1>
+            {data.originalTitle && data.originalTitle !== data.title && (
+              <p className="mt-1.5 text-[12.5px] tracking-wide text-white/35">
+                {data.originalTitle}
+              </p>
+            )}
+            {data.tagline && (
+              <p className="mt-2 max-w-2xl text-[12px] italic text-mint-200/60">
+                «{data.tagline}»
+              </p>
+            )}
+
+            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11.5px] text-white/45">
+              {data.year && (
+                <span className="inline-flex items-center gap-1">
+                  <CalendarDays size={11} />
+                  {data.year}
+                </span>
+              )}
+              {isTv ? (
+                <span className="inline-flex items-center gap-1">
+                  <Layers size={11} />
+                  {data.numberOfSeasons ?? seasonList.length} сез.
+                  {data.numberOfEpisodes ? ` • ${data.numberOfEpisodes} серий` : ""}
+                </span>
+              ) : (
+                data.runtime && (
+                  <span className="inline-flex items-center gap-1">
+                    <Clock3 size={11} />
+                    {formatRuntime(data.runtime)}
+                  </span>
+                )
+              )}
+              {data.countries.length > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <Globe2 size={11} />
+                  {data.countries.slice(0, 2).join(", ")}
+                </span>
+              )}
+              <span className="text-white/25">•</span>
+              <span className="text-white/35">UA • RU • ENG</span>
+            </div>
+
+            {data.genres.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {data.genres.map((genre) => (
+                  <span key={genre} className="chip">
+                    {genre}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <p className="mt-4 max-w-3xl text-[12.5px] leading-relaxed text-white/55">
+              {data.overview || "Описание пока отсутствует в TMDB."}
+            </p>
+
+            {heroProgress && (
+              <div className="mt-4 flex max-w-md items-center gap-3">
+                <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-white/45"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                <span className="text-[10px] tabular-nums text-white/35">
+                  {formatTime(heroProgress.position)} / {formatTime(heroProgress.duration)}
+                </span>
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-wrap items-center gap-2">
+              <Button size="lg" variant="primary" className="px-7" onClick={() => void primaryPlay()}>
+                <Play size={16} className="fill-current" />
+                {isTv
+                  ? continueTarget
+                    ? "Продолжить"
+                    : "Смотреть"
+                  : movieProgress && percent(movieProgress.position, movieProgress.duration) > 2
+                    ? "Продолжить"
+                    : "Смотреть"}
+              </Button>
+              {isTv && (
+                <span className="text-[10.5px] text-white/35">
+                  {continueTarget
+                    ? "продолжить с места остановки"
+                    : hasAnyProgress
+                      ? "сериал просмотрен — сначала с первой серии"
+                      : "сначала с первой серии"}
+                </span>
+              )}
+
+              {trailer && (
+                <Button
+                  size="lg"
+                  variant="glass"
+                  onClick={() =>
+                    void api.openExternal(`https://www.youtube.com/watch?v=${trailer.key}`)
+                  }
+                >
+                  <Play size={14} />
+                  Трейлер
+                </Button>
+              )}
+
+              <Button
+                size="lg"
+                variant="glass"
+                onClick={toggleFavorite}
+                className={cn(entry?.favorite && "text-rose-200")}
+              >
+                <Heart
+                  size={15}
+                  className={cn(entry?.favorite && "fill-rose-300 text-rose-300")}
+                />
+                {entry?.favorite ? "В избранном" : "Избранное"}
+              </Button>
+
+              <div ref={sourcesTriggerRef} className="ml-auto">
+                <Button
+                  size="lg"
+                  variant="glass"
+                  onClick={() => {
+                    if (!sourcesOpen) {
+                      const rect =
+                        sourcesTriggerRef.current?.getBoundingClientRect();
+                      if (rect) {
+                        setSourcesAnchor({
+                          top: Math.max(58, rect.bottom + 10),
+                          right: Math.max(12, window.innerWidth - rect.right),
+                        });
+                      }
+                    }
+                    setSourcesOpen((value) => !value);
+                  }}
+                  className={cn(
+                    sourcesOpen && "border-white/20 bg-white/[0.09] text-white",
+                  )}
+                >
+                  <Download size={15} />
+                  Источники
+                  {selectedTranslation && streams.length > 0 && (
+                    <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-white/70" />
+                  )}
+                </Button>
+              </div>
+
+              <GlassSelect
+                className="w-[172px]"
+                value={entry?.status ?? ""}
+                options={
+                  entry
+                    ? statusOptions
+                    : [{ value: "", label: "В библиотеку" }, ...statusOptions]
+                }
+                onChange={(value) => {
+                  if (!value) return;
+                  void saveLibrary(value, entry?.favorite ?? false);
+                }}
+                placeholder="В библиотеку"
+              />
+
+              {entry && (
+                <Button size="lg" variant="ghost" onClick={() => void removeLibrary()}>
+                  <Trash2 size={14} />
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      </motion.section>
+
+      {/* Sources dropdown — fixed to the top-right corner, outside the
+          page flow, so the main content stays put underneath. */}
+      <AnimatePresence>
+        {sourcesOpen && (
+          <motion.div
+            ref={sourcesPanelRef}
+            initial={{ opacity: 0, x: 28 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 20 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            style={sourcesAnchor ?? { top: 62, right: 20 }}
+            className="fixed z-[130] max-h-[calc(100vh-82px)] w-[min(800px,calc(100vw-2.5rem))] overflow-y-auto rounded-[26px] shadow-[0_40px_120px_-30px_rgba(0,0,0,1)]"
+          >
+            <SourcePanel
+              isTv={isTv}
+              season={effectiveSeason}
+              episode={effectiveEpisode}
+              searching={searching}
+              statuses={statuses}
+              error={sourceError}
+              streamError={streamError}
+              onSearch={() => void runSearch()}
+              selectedProvider={selectedProvider}
+              selectedMatch={selectedMatch}
+              onSelectMatch={(status, match) => void selectMatch(status, match)}
+              translations={translations}
+              translationsLoading={translationsLoading}
+              selectedTranslation={selectedTranslation}
+              onSelectTranslation={(translation) => void selectTranslation(translation)}
+              streams={streams}
+              streamsLoading={streamsLoading}
+              preferredQuality={get("default_quality", "1080p")}
+              onPlay={(stream) => {
+                setSourcesOpen(false);
+                void playStream(stream, streams);
+              }}
+              onDirect={() => setDirectOpen(true)}
+              onTorrent={() => setTorrentOpen(true)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {data.cast.length > 0 && (
+        <section className="mt-7">
+          <div className="mb-3 flex items-center gap-2 px-1">
+            <Users size={13} className="text-white/35" />
+            <h2 className="text-[14px] font-semibold tracking-[-0.02em] text-white/85">
+              В ролях
+            </h2>
+          </div>
+          <div
+            ref={castScroll.ref}
+            {...castScroll.handlers}
+            className={cn(
+              "row-mask no-scrollbar flex select-none gap-3 overflow-x-auto px-1 pb-2",
+              castScroll.dragging ? "cursor-grabbing" : "cursor-grab",
+            )}
+          >
+            {data.cast.slice(0, 18).map((member) => (
+              <div
+                key={member.id}
+                className="glass-soft flex w-[188px] shrink-0 items-center gap-2.5 rounded-2xl p-2.5"
+              >
+                <AvatarImage src={member.profile} name={member.name} />
+                <div className="min-w-0">
+                  <p className="truncate text-[11.5px] font-medium text-white/80">
+                    {member.name}
+                  </p>
+                  <p className="truncate text-[9.5px] text-white/32">{member.character}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {data.collection && collectionParts.length > 1 && (
+        <section className="mt-8">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 px-1">
+            <div className="flex items-center gap-2">
+              <Layers size={14} className="text-white/35" />
+              <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-white/90">
+                {data.collection.name}
+              </h2>
+              <span className="rounded-full border border-white/[0.06] bg-white/[0.035] px-2 py-0.5 text-[9.5px] text-white/30">
+                {collectionParts.length} части
+              </span>
+            </div>
+            {nextPart && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(`/title/${nextPart.mediaType}/${nextPart.id}`)
+                }
+                className="flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.07] px-3.5 py-2 text-[11.5px] font-medium text-white/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl transition hover:bg-white/[0.13] hover:text-white active:scale-[0.97]"
+                title={nextPart.title}
+              >
+                <Play size={12} className="fill-current" />
+                Следующая часть
+                <ArrowRight size={13} />
+              </button>
+            )}
+          </div>
+          <div
+            ref={collectionScroll.ref}
+            {...collectionScroll.handlers}
+            className={cn(
+              "row-mask no-scrollbar flex select-none gap-4 overflow-x-auto px-1 pb-4 pt-1",
+              collectionScroll.dragging ? "cursor-grabbing" : "cursor-grab",
+            )}
+          >
+            {collectionParts.map((part, index) => {
+              const isCurrent = part.id === data.id;
+              return (
+                <div
+                  key={`${part.mediaType}-${part.id}`}
+                  className={cn(
+                    "relative shrink-0 rounded-[20px]",
+                    isCurrent && "ring-2 ring-white/70",
+                  )}
+                >
+                  <MediaCard item={part} index={index} />
+                  {isCurrent && (
+                    <span className="absolute left-2.5 top-2.5 z-10 rounded-full bg-white px-2 py-0.5 text-[8.5px] font-bold uppercase tracking-wider text-ink-950 shadow-[0_4px_14px_rgba(0,0,0,0.45)]">
+                      Сейчас
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {isTv && (
+        <section className="mt-8">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3 px-1">
+            <div className="flex items-center gap-2">
+              <ListVideo size={14} className="text-white/35" />
+              <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-white/90">
+                Серии
+              </h2>
+              {episodes.length > 0 && (
+                <span className="rounded-full border border-white/[0.06] bg-white/[0.035] px-2 py-0.5 text-[9.5px] text-white/30">
+                  {episodes.length}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <GlassSelect
+                className="w-[210px]"
+                value={String(effectiveSeason)}
+                options={seasonList.map((item) => ({
+                  value: String(item.seasonNumber),
+                  label: item.name || `Сезон ${item.seasonNumber}`,
+                  hint: `${item.episodeCount} серий`,
+                }))}
+                onChange={(value) => void changeSeason(value)}
+              />
+              <GlassSelect
+                className="w-[250px]"
+                value={String(effectiveEpisode)}
+                options={episodes.map((item) => ({
+                  value: String(item.episodeNumber),
+                  label: `Серия ${item.episodeNumber}${
+                    item.name ? ` • ${item.name}` : ""
+                  }`,
+                  hint: [
+                    item.runtime ? formatRuntime(item.runtime) : null,
+                    progressMap.get(
+                      `${type}:${effectiveSeason}:${item.episodeNumber}`,
+                    )
+                      ? `${Math.round(
+                          percent(
+                            progressMap.get(
+                              `${type}:${effectiveSeason}:${item.episodeNumber}`,
+                            )!.position,
+                            progressMap.get(
+                              `${type}:${effectiveSeason}:${item.episodeNumber}`,
+                            )!.duration,
+                          ),
+                        )}% просмотрено`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" • ") || undefined,
+                }))}
+                onChange={(value) => changeEpisode(Number(value))}
+                placeholder="Выбрать серию"
+                disabled={episodes.length === 0}
+              />
+            </div>
+          </div>
+
+          <EpisodeGrid
+            season={effectiveSeason}
+            episodes={episodes}
+            loading={episodesQ.loading}
+            selectedEpisode={effectiveEpisode}
+            progressMap={progressMap}
+            onSelect={changeEpisode}
+            onPlay={(ep) => void playEpisodeNow(ep)}
+          />
+
+          {selectedTranslation && streams.length > 0 && (
+            <div className="mt-3 flex items-center justify-end">
+              <Button
+                size="sm"
+                variant="soft"
+                onClick={() =>
+                  playStream(
+                    pickBestStream(streams, get("default_quality", "1080p")),
+                    streams,
+                    { startAt: 0 },
+                  )
+                }
+              >
+                <Play size={12} />
+                Смотреть эту серию с начала
+              </Button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {recommended.length > 0 && (
+        <div className="mt-9">
+          <MediaRow
+            title="Рекомендации для вас"
+            items={recommended}
+            actionLabel="В каталог"
+            actionHref={`/catalog?type=${isTv ? "tv" : "movie"}`}
+          />
+        </div>
+      )}
+
+      <div className="mt-8 grid gap-3 lg:grid-cols-3">
+        <InfoCard title="Оригинальное название" value={data.originalTitle || data.title} />
+        <InfoCard
+          title="Статус"
+          value={data.status || (isTv ? "Сериал" : "Фильм")}
+        />
+        <InfoCard
+          title="Страны"
+          value={data.countries.join(", ") || "Не указаны"}
+        />
+      </div>
+
+      <AnimatePresence>
+        {directOpen && (
+          <Modal
+            open={directOpen}
+            onClose={() => setDirectOpen(false)}
+            title="Прямая ссылка"
+            subtitle="Вставьте HLS (.m3u8), MP4 или другой прямой поток. Заголовки источника добавить нельзя — для защиты используйте libmpv."
+          >
+            <input
+              value={directUrl}
+              onChange={(event) => setDirectUrl(event.target.value)}
+              placeholder="https://example.com/stream.m3u8"
+              className="field font-mono text-[12px]"
+              autoFocus
+              onKeyDown={(event) => {
+                if (event.key === "Enter") playDirect();
+              }}
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setDirectOpen(false)}>
+                Отмена
+              </Button>
+              <Button variant="primary" onClick={playDirect} disabled={!directUrl.trim()}>
+                <Play size={13} className="fill-current" />
+                Смотреть
+              </Button>
+            </div>
+          </Modal>
+        )}
+
+        {torrentOpen && (
+          <Modal
+            open={torrentOpen}
+            onClose={() => setTorrentOpen(false)}
+            title="Добавить торрент"
+            subtitle={`Magnet-ссылка будет добавлена в TorrServer (${get("torrserver_url", "http://127.0.0.1:8090")}) и воспроизведена через mpv.`}
+          >
+            <textarea
+              value={magnet}
+              onChange={(event) => setMagnet(event.target.value)}
+              placeholder="magnet:?xt=urn:btih:..."
+              rows={4}
+              className="field resize-none font-mono text-[11.5px] leading-relaxed"
+              autoFocus
+            />
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <span className="text-[10.5px] text-white/30">
+                4K HDR • выбор файла по качеству
+              </span>
+              <div className="flex gap-2">
+                <Button variant="ghost" onClick={() => setTorrentOpen(false)}>
+                  Отмена
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => void addTorrent()}
+                  disabled={addingTorrent || !magnet.trim()}
+                >
+                  {addingTorrent ? <Spinner size={14} /> : <Magnet size={13} />}
+                  Добавить
+                </Button>
+              </div>
+            </div>
+          </Modal>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function InfoCard({ title, value }: { title: string; value: string }) {
+  return (
+    <div className="glass-soft rounded-2xl px-4 py-3">
+      <p className="text-[9px] font-semibold uppercase tracking-[0.18em] text-white/25">
+        {title}
+      </p>
+      <p className="mt-1.5 line-clamp-2 text-[12px] text-white/70">{value}</p>
+    </div>
+  );
+}
+
+function DetailsSkeleton() {
+  return (
+    <div className="mx-auto w-full max-w-[1560px] px-7 pb-20 pt-5">
+      <Skeleton className="mb-4 h-7 w-20 rounded-full" />
+      <div className="relative overflow-hidden rounded-[30px] border border-white/[0.06] p-7 lg:p-9">
+        <Skeleton className="absolute inset-0 rounded-[30px]" />
+        <div className="relative flex flex-col gap-7 lg:flex-row lg:items-end">
+          <Skeleton className="aspect-[2/3] w-[190px] shrink-0 rounded-[22px] sm:w-[218px]" />
+          <div className="flex-1 space-y-4 pb-2">
+            <Skeleton className="h-3 w-44" />
+            <Skeleton className="h-12 w-3/5" />
+            <Skeleton className="h-3 w-72" />
+            <Skeleton className="h-3 w-full max-w-2xl" />
+            <Skeleton className="h-3 w-4/5 max-w-xl" />
+            <div className="flex gap-2 pt-3">
+              <Skeleton className="h-12 w-32 rounded-2xl" />
+              <Skeleton className="h-12 w-32 rounded-2xl" />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="mt-8 flex items-center gap-3">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-9 w-52 rounded-2xl" />
+      </div>
+      <div className="mt-3 grid gap-2.5 xl:grid-cols-2">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <Skeleton key={index} className="h-[112px] w-full rounded-2xl" />
+        ))}
+      </div>
+    </div>
+  );
+}
