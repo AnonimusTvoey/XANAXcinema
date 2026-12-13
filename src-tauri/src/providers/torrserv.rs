@@ -117,6 +117,97 @@ pub async fn list(client: &reqwest::Client, base: &str) -> Result<Vec<TorrentInf
     Ok(parse_torrents(&value))
 }
 
+static TORR_SERVER_PID: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
+
+/// Kill a TorrServer process this app started itself (app exit).
+pub fn kill_started_server() {
+    let pid = TORR_SERVER_PID.lock().ok().and_then(|slot| *slot);
+    if let Some(pid) = pid {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/F", "/T"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+fn server_candidates(hint: Option<&str>) -> Vec<std::path::PathBuf> {
+    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(hint) = hint.filter(|h| !h.trim().is_empty()) {
+        candidates.push(std::path::PathBuf::from(hint.trim()));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("TorrServer.exe"));
+            candidates.push(dir.join("TorrServer").join("TorrServer.exe"));
+        }
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        candidates.push(
+            std::path::PathBuf::from(local)
+                .join("Programs")
+                .join("TorrServer")
+                .join("TorrServer.exe"),
+        );
+    }
+    candidates
+}
+
+/// Make sure a local TorrServer answers on `base`: if it does not and a
+/// TorrServer.exe is available (settings path / next to the app /
+/// LocalAppData install), start it detached and wait for readiness.
+/// Remote (non-loopback) bases are never spawned toward.
+pub async fn ensure_server(
+    client: &reqwest::Client,
+    base: &str,
+    exe_hint: Option<&str>,
+) -> Result<()> {
+    if list(client, base).await.is_ok() {
+        return Ok(());
+    }
+    let is_loopback = base.contains("127.0.0.1") || base.contains("localhost");
+    if !is_loopback {
+        return Err(anyhow!(
+            "TorrServer недоступен по адресу {base}. Проверьте адрес в настройках."
+        ));
+    }
+    let candidate = server_candidates(exe_hint)
+        .into_iter()
+        .find(|path| path.is_file())
+        .ok_or_else(|| {
+            anyhow!(
+                "TorrServer не запущен и не найден на диске. Скачайте TorrServer или укажите путь к нему в Настройках → Сеть."
+            )
+        })?;
+    #[allow(unused_mut)]
+    let mut command = std::process::Command::new(&candidate);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    if let Some(dir) = candidate.parent() {
+        command.current_dir(dir);
+    }
+    let child = command
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| anyhow!("Не удалось запустить TorrServer: {e}"))?;
+    if let Ok(mut slot) = TORR_SERVER_PID.lock() {
+        *slot = Some(child.id());
+    }
+    for _ in 0..10 {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        if list(client, base).await.is_ok() {
+            return Ok(());
+        }
+    }
+    Err(anyhow!(
+        "TorrServer запущен, но не отвечает на {base} — проверьте, что порт свободен."
+    ))
+}
+
 pub async fn add(client: &reqwest::Client, base: &str, link: &str) -> Result<Value> {
     let response = client
         .post(format!("{base}/torrents"))

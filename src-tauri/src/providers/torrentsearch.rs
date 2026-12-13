@@ -336,6 +336,8 @@ impl VideoProvider for TorrentSearchProvider {
         // poll until file metadata arrives, stream the largest video.
         let base = torrserv::base_url(ctx);
         let magnet = format!("magnet:?xt=urn:btih:{hash}");
+        let hint = ctx.setting("torrserver_path", "");
+        torrserv::ensure_server(&ctx.http, &base, Some(&hint)).await?;
         torrserv::add(&ctx.http, &base, &magnet).await?;
 
         let video_exts = ["mkv", "mp4", "avi", "webm", "mov", "m2ts", "wmv", "ts"];

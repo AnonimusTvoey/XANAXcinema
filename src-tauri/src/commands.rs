@@ -86,9 +86,26 @@ pub fn win_is_maximized(window: tauri::WebviewWindow) -> CmdResult<bool> {
 #[tauri::command]
 pub fn app_quit(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
     state.quitting.store(true, Ordering::SeqCst);
+    torrserv::kill_started_server();
     state.mpv.shutdown();
     app.exit(0);
     Ok(())
+}
+
+/// Start the local TorrServer if it is not responding yet (used by the
+/// "Запустить TorrServer" button in the sources panel).
+#[tauri::command]
+pub async fn torrserver_start(state: State<'_, AppState>) -> CmdResult<String> {
+    let base = state
+        .setting_or("torrserver_url", "http://127.0.0.1:8090")
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    let hint = state.setting_or("torrserver_path", "");
+    torrserv::ensure_server(&state.http_client(), &base, Some(&hint))
+        .await
+        .map_err(err)?;
+    Ok("TorrServer запущен".to_string())
 }
 
 /* ---------------------------------------------------------------- settings */
@@ -362,6 +379,10 @@ pub async fn torr_add(
     if !link.starts_with("magnet:") && !link.starts_with("http") {
         return Err("Ожидается magnet-ссылка или HTTP-ссылка на торрент".into());
     }
+    let hint = state.setting_or("torrserver_path", "");
+    torrserv::ensure_server(&state.http_client(), &base, Some(&hint))
+        .await
+        .map_err(err)?;
     let value = torrserv::add(&state.http_client(), &base, &link)
         .await
         .map_err(err)?;

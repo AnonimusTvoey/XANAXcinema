@@ -60,6 +60,10 @@ type HudInput =
     second monitor must never yank focus back. */
 let didAutoFocusWindow = false;
 
+/** Last stream URL we already auto-fell-back from (survives remounts so
+    a dead source is not retried in a loop on every episode change). */
+let fallbackTriedKey = "";
+
 /** Window bounds to restore after PiP. Module-level so it survives the
     PlayerSession remount that happens on episode change. */
 let pipRestore: {
@@ -1450,7 +1454,68 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     [playback],
   );
 
+  /* Instant fallback: if the current stream fails to open (web error or
+     a long buffering stall), silently switch to the next candidate with
+     the same positioning — alternates (other dubs) first, then other
+     qualities of the same source. */
+  const tryStreamFallback = useCallback(() => {
+    const active = playbackRef.current;
+    const key = `${active.media.id}:${active.season ?? 0}:${active.episode ?? 0}:${active.stream.url}`;
+    if (fallbackTriedKey === key) return;
+    const candidates = [
+      ...(active.alternates ?? []),
+      ...(active.streams ?? []),
+    ].filter((stream) => stream.url !== active.stream.url);
+    const nextStream = candidates[0];
+    if (!nextStream) return;
+    fallbackTriedKey = key;
+    toast("Переключился на резервный источник", "info");
+    usePlayerStore.getState().replace({
+      ...active,
+      stream: nextStream,
+      startedAt: controlRef.current.time,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (webError) tryStreamFallback();
+  }, [webError, tryStreamFallback]);
+
+  useEffect(() => {
+    if (!control.buffering || control.ready || engine === "probing") return;
+    const timer = window.setTimeout(() => tryStreamFallback(), 6000);
+    return () => window.clearTimeout(timer);
+  }, [control.buffering, control.ready, engine, tryStreamFallback]);
+
+  /* Prefetch the next episode during the last 3 minutes so autoplay /
+     manual advance is instant instead of a fresh source search. */
+  const prefetchRef = useRef<{ started: boolean; result: Playback | null }>({
+    started: false,
+    result: null,
+  });
+
+  useEffect(() => {
+    if (!playback.next || control.duration <= 0) return;
+    if (control.time < control.duration - 180) return;
+    if (prefetchRef.current.started) return;
+    prefetchRef.current.started = true;
+    const nextFn = playback.next;
+    void nextFn()
+      .then((prefetched) => {
+        prefetchRef.current.result = prefetched;
+      })
+      .catch(() => {
+        prefetchRef.current.started = false;
+      });
+  }, [control.time, control.duration, playback]);
+
   const advance = useCallback(async () => {
+    const prefetched = prefetchRef.current.result;
+    if (prefetched) {
+      prefetchRef.current = { started: false, result: null };
+      usePlayerStore.getState().replace(prefetched);
+      return;
+    }
     if (!playback.next) return;
     setAdvancing(true);
     try {

@@ -156,6 +156,7 @@ fn main() {
             commands::update_download,
             commands::update_apply,
             commands::update_run_installer,
+            commands::torrserver_start,
             commands::skip_times,
             commands::health_check,
             commands::cache_size,
@@ -165,6 +166,7 @@ fn main() {
         .expect("error while building XANAX Cinema")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                providers::torrserv::kill_started_server();
                 if let Some(state) = app.try_state::<AppState>() {
                     state.mpv.shutdown();
                 }

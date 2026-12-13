@@ -166,6 +166,7 @@ export const api = {
   updateDownload: (url: string) => call<string>("update_download", { url }),
   updateApply: (pending: string) => call<void>("update_apply", { pending }),
   updateRunInstaller: (path: string) => call<void>("update_run_installer", { path }),
+  torrserverStart: () => call<string>("torrserver_start"),
   skipTimes: (payload: {
     title: string;
     originalTitle?: string;

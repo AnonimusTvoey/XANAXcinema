@@ -117,6 +117,7 @@ export function Settings() {
   const [torrUrl, setTorrUrl] = useState(
     settings.torrserver_url ?? "http://127.0.0.1:8090",
   );
+  const [torrPath, setTorrPath] = useState(settings.torrserver_path ?? "");
   const [kodikToken, setKodikToken] = useState(settings.kodik_token ?? "");
   const [mpvArgs, setMpvArgs] = useState(settings.mpv_extra_args ?? "");
   const [testingTmdb, setTestingTmdb] = useState(false);
@@ -133,6 +134,7 @@ export function Settings() {
     () => setTorrUrl(settings.torrserver_url ?? "http://127.0.0.1:8090"),
     [settings.torrserver_url],
   );
+  useEffect(() => setTorrPath(settings.torrserver_path ?? ""), [settings.torrserver_path]);
   useEffect(() => setKodikToken(settings.kodik_token ?? ""), [settings.kodik_token]);
   useEffect(() => setMpvArgs(settings.mpv_extra_args ?? ""), [settings.mpv_extra_args]);
 
@@ -332,6 +334,7 @@ export function Settings() {
                 { value: "uk", label: "Украинская" },
                 { value: "ru", label: "Русская" },
                 { value: "original", label: "Оригинал" },
+                { value: "ua_en_ru", label: "UA → Оригинал+сабы → RU" },
               ]}
               onChange={(value) => void save("audio_language", value)}
             />
@@ -486,6 +489,25 @@ export function Settings() {
             </div>
             <p className="mt-2 text-[10.5px] text-white/28">
               С TorrServer доступны 4K HDR, MKV и выбор файла по качеству через libmpv.
+            </p>
+            <div className="mt-3 flex gap-2">
+              <input
+                value={torrPath}
+                onChange={(event) => setTorrPath(event.target.value)}
+                placeholder="Путь к TorrServer.exe для автозапуска (необязательно)"
+                className="field flex-1 font-mono text-[11px]"
+                spellCheck={false}
+              />
+              <Button
+                variant="soft"
+                onClick={() => void save("torrserver_path", torrPath.trim())}
+              >
+                Сохранить
+              </Button>
+            </div>
+            <p className="mt-2 text-[10.5px] text-white/28">
+              Если TorrServer не запущен, приложение поднимет его само при
+              клике на торрент-поток и остановит при выходе.
             </p>
           </div>
         </Section>

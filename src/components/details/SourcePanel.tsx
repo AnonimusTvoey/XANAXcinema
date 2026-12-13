@@ -47,6 +47,8 @@ interface SourcePanelProps {
   onPlay: (stream: StreamLink) => void;
   onDirect: () => void;
   onTorrent: () => void;
+  /** Start the local TorrServer (shown on torrserver/torrentsearch cards when it is down). */
+  onStartTorrServer?: () => void;
 }
 
 const kindLabel: Record<string, string> = {
@@ -77,6 +79,7 @@ export function SourcePanel({
   onPlay,
   onDirect,
   onTorrent,
+  onStartTorrServer,
 }: SourcePanelProps) {
   const totalMatches =
     statuses?.reduce((total, status) => total + status.matches.length, 0) ?? 0;
@@ -210,7 +213,9 @@ export function SourcePanel({
                       ? "выключен"
                       : status.ok
                         ? `${status.matches.length}`
-                        : "offline"}
+                        : status.error && /403|cloudflare/i.test(status.error)
+                          ? "403"
+                          : "offline"}
                   </span>
                 </div>
 
@@ -219,6 +224,21 @@ export function SourcePanel({
                     {status.error}
                   </p>
                 )}
+
+                {onStartTorrServer &&
+                  (status.provider === "torrserver" ||
+                    status.provider === "torrentsearch") &&
+                  status.error &&
+                  /TorrServer|8090/i.test(status.error) && (
+                    <button
+                      type="button"
+                      onClick={onStartTorrServer}
+                      className="mt-2 flex items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.07] px-3 py-1.5 text-[10.5px] font-semibold text-white/80 backdrop-blur transition hover:bg-white/[0.13] hover:text-white active:scale-[0.97]"
+                    >
+                      <Play size={11} className="fill-current" />
+                      Запустить TorrServer
+                    </button>
+                  )}
 
                 {status.ok && status.matches.length === 0 && (
                   <p className="mt-2 text-[10.5px] text-white/30">

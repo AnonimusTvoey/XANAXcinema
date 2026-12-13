@@ -255,13 +255,42 @@ export function Details() {
     }
   }, [playback, progressQ]);
 
-  const streamCache = useRef(new Map<string, StreamLink[]>());
+  const streamCache = useRef(new Map<string, { at: number; list: StreamLink[] }>());
+  const searchCache = useRef(
+    new Map<string, { at: number; statuses: ProviderStatus[] }>(),
+  );
+  const searchCacheKey = (s: number, e: number) =>
+    `${type}:${tmdbId}:${s}:${e}`;
+  // TorrServer availability probe (60s memo): when it is down, torrent
+  // candidates are skipped quietly and direct streams just play.
+  const torrState = useRef<{ at: number; available: boolean } | null>(null);
+  const checkTorrServer = useCallback(async (): Promise<boolean> => {
+    const now = Date.now();
+    if (torrState.current && now - torrState.current.at < 60_000) {
+      return torrState.current.available;
+    }
+    const url = get("torrserver_url", "http://127.0.0.1:8090");
+    let available = false;
+    try {
+      await Promise.race([
+        api.torrTest(url),
+        new Promise((_, reject) =>
+          window.setTimeout(() => reject(new Error("timeout")), 2500),
+        ),
+      ]);
+      available = true;
+    } catch {
+      available = false;
+    }
+    torrState.current = { at: now, available };
+    return available;
+  }, [get]);
 
   const fetchStreams = useCallback(
     async (providerId: string, urlStr: string, s: number, e: number): Promise<StreamLink[]> => {
       const key = `${providerId}|${urlStr}|${s}|${e}`;
       const cached = streamCache.current.get(key);
-      if (cached) return cached;
+      if (cached && Date.now() - cached.at < 20 * 60_000) return cached.list;
       const list = await api.providerStreams({
         provider: providerId,
         url: urlStr,
@@ -274,7 +303,7 @@ export function Details() {
         seen.add(stream.url);
         return true;
       });
-      streamCache.current.set(key, unique);
+      streamCache.current.set(key, { at: Date.now(), list: unique });
       return unique;
     },
     [isTv],
@@ -286,7 +315,9 @@ export function Details() {
       const prefSetting = get("audio_language", "auto");
       const meta = get("metadata_language", "uk-UA");
       const order =
-        prefSetting === "uk"
+        prefSetting === "ua_en_ru"
+          ? ["uk", "original", "sub", "ru"]
+          : prefSetting === "uk"
           ? ["uk", "ru", "original"]
           : prefSetting === "ru"
             ? ["ru", "uk", "original"]
@@ -389,6 +420,13 @@ export function Details() {
       setSelectedMatch(null);
       setTranslations([]);
       setSelectedTranslation(null);
+      const cacheKey = searchCacheKey(seasonArg, episodeArg);
+      const hit = searchCache.current.get(cacheKey);
+      if (hit && Date.now() - hit.at < 15 * 60_000) {
+        setStatuses(hit.statuses);
+        setSearching(false);
+        return hit.statuses;
+      }
       try {
         const list = await api.providerSearch({
           title: data.title,
@@ -400,6 +438,7 @@ export function Details() {
           episode: isTv ? episodeArg : undefined,
         });
         if (seq !== searchSeq.current) return list;
+        searchCache.current.set(cacheKey, { at: Date.now(), statuses: list });
         setStatuses(list);
         const matches = list.reduce((total, status) => total + status.matches.length, 0);
         if (matches === 0) {
@@ -448,8 +487,19 @@ export function Details() {
         return unique;
       } catch (error) {
         if (seq === streamsSeq.current) {
-          setStreamError(String(error));
-          toast("Не удалось получить поток", "error", String(error));
+          const message = String(error);
+          const isTorr =
+            (providerId === "torrserver" || providerId === "torrentsearch") &&
+            /TorrServer|8090|connect|refused|127\.0\.0\.1/i.test(message);
+          if (isTorr) {
+            const friendly =
+              "Требуется локальный TorrServer (127.0.0.1:8090). Запустите его кнопкой в карточке источника или укажите путь в Настройках → Сеть.";
+            setStreamError(friendly);
+            toast("Нужен TorrServer", "info", friendly);
+          } else {
+            setStreamError(message);
+            toast("Не удалось получить поток", "error", message);
+          }
         }
         return [];
       } finally {
@@ -757,6 +807,15 @@ export function Details() {
     let attempts = 0;
     for (const best of candidates) {
       if (attempts >= 4) break;
+      // TorrServer is optional: when it is down, quietly skip torrent
+      // candidates and let a direct stream play instead of erroring.
+      if (
+        (best.status.provider === "torrserver" ||
+          best.status.provider === "torrentsearch") &&
+        !(await checkTorrServer())
+      ) {
+        continue;
+      }
       attempts += 1;
       setSelectedProvider(best.status.provider);
       setSelectedMatch(best.match);
@@ -1443,7 +1502,28 @@ export function Details() {
               statuses={statuses}
               error={sourceError}
               streamError={streamError}
-              onSearch={() => void runSearch()}
+              onSearch={() => {
+                searchCache.current.delete(
+                  searchCacheKey(effectiveSeason, effectiveEpisode),
+                );
+                torrState.current = null;
+                void runSearch();
+              }}
+              onStartTorrServer={() => {
+                void (async () => {
+                  try {
+                    const message = await api.torrserverStart();
+                    toast(message, "success");
+                    torrState.current = null;
+                    searchCache.current.delete(
+                      searchCacheKey(effectiveSeason, effectiveEpisode),
+                    );
+                    await runSearch();
+                  } catch (caught) {
+                    toast("Не удалось запустить TorrServer", "error", String(caught));
+                  }
+                })();
+              }}
               selectedProvider={selectedProvider}
               selectedMatch={selectedMatch}
               onSelectMatch={(status, match) => void selectMatch(status, match)}

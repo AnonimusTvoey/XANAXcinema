@@ -299,6 +299,10 @@ pub async fn fetch_text(client: &Client, url: &str, referer: Option<&str>) -> Re
     if let Some(referer) = referer {
         request = request.header("referer", referer);
     }
+    let origin = crate::api::http::origin_of(url);
+    if !origin.is_empty() {
+        request = request.header("origin", origin);
+    }
     let response = request
         .send()
         .await
