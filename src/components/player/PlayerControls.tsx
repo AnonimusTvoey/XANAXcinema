@@ -251,7 +251,7 @@ export function PlayerControls({
           <ControlButton title={muted ? "Включить звук (M)" : "Выключить звук (M)"} onClick={onMute}>
             {muted || volume <= 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </ControlButton>
-          <div className="w-[78px]">
+          <div className="hidden w-[78px] sm:block">
             <input
               type="range"
               min={0}
@@ -280,7 +280,7 @@ export function PlayerControls({
             <GlassSelect
               direction="up" onOpenChange={onMenuOpenChange}
               minimal
-              className="w-[84px]"
+              className="hidden w-[84px] md:block"
               value={String(speed)}
               options={speeds.map((item) => ({
                 value: String(item),
@@ -294,7 +294,7 @@ export function PlayerControls({
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
                 minimal
-                className="w-[118px]"
+                className="hidden w-[118px] lg:block"
                 value={upscaleValue}
                 options={[
                   { value: "off", label: "Off" },
@@ -321,7 +321,7 @@ export function PlayerControls({
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
                 minimal
-                className="w-[124px]"
+                className="hidden w-[124px] sm:block"
                 value={audioValue}
                 options={audioOptions}
                 onChange={onAudio}
@@ -333,7 +333,7 @@ export function PlayerControls({
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
                 minimal
-                className="w-[124px]"
+                className="hidden w-[124px] lg:block"
                 value={voiceValue || ""}
                 options={voiceOptions}
                 onChange={onVoice}
@@ -375,7 +375,7 @@ export function PlayerControls({
               }
               aria-label="Выравнивание громкости (ночной режим)"
               className={cn(
-                "grid h-8 w-8 shrink-0 place-items-center rounded-xl transition hover:bg-white/[0.07] hover:text-white",
+                "hidden h-8 w-8 shrink-0 place-items-center rounded-xl transition hover:bg-white/[0.07] hover:text-white md:grid",
                 nightOn ? "bg-white/[0.10] text-white" : "text-white/55",
               )}
             >

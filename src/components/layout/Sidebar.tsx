@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   Bookmark,
   Clapperboard,
+  Download,
   Home,
   PlayCircle,
   Settings2,
@@ -39,6 +40,8 @@ export function Sidebar() {
   const version = useLibraryStore((state) => state.version);
   const progressVersion = useLibraryStore((state) => state.progressVersion);
   const [stats, setStats] = useState<LibraryStats | null>(null);
+  const updateInfo = useUIStore((state) => state.updateInfo);
+  const setUpdateModalOpen = useUIStore((state) => state.setUpdateModalOpen);
   const hovered = useUIStore((state) => state.sidebarHovered);
   const setHovered = useUIStore((state) => state.setSidebarHovered);
   const effectiveCollapsed = collapsedManual && !hovered;
@@ -211,6 +214,32 @@ export function Sidebar() {
       </div>
 
       <div className="px-3 pb-3">
+        <AnimatePresence>
+          {updateInfo && (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, y: 6, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.97 }}
+              transition={paneTransition}
+              onClick={() => setUpdateModalOpen(true)}
+              title={`Доступно обновление ${updateInfo.version}`}
+              className={cn(
+                "mb-2 flex h-9 w-full items-center gap-2 rounded-full border border-white/[0.14] bg-white/[0.08] text-[11.5px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] backdrop-blur-xl transition hover:bg-white/[0.13] active:scale-[0.98]",
+                effectiveCollapsed ? "justify-center px-0" : "px-3",
+              )}
+            >
+              <span className="relative shrink-0">
+                <Download size={14} />
+                <span className="absolute -right-1.5 -top-1.5 h-2 w-2 animate-pulse rounded-full bg-white ring-2 ring-ink-900" />
+              </span>
+              {!effectiveCollapsed && (
+                <span className="truncate">Обновление {updateInfo.version}</span>
+              )}
+            </motion.button>
+          )}
+        </AnimatePresence>
+
         <motion.div
           animate={{ opacity: effectiveCollapsed ? 0 : 1 }}
           transition={{ duration: 0.18, ease: "easeOut" }}

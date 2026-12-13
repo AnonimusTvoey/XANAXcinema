@@ -866,6 +866,71 @@ pub fn player_night(state: State<'_, AppState>, enabled: bool) -> CmdResult<()> 
     state.mpv.set_property_str("af", value).map_err(err)
 }
 
+/* ----------------------------------------------------------------- updates ---------------------------------------------- */
+
+/// Download a release asset (app exe or installer) into the cache dir
+/// and return its path, ready for update_apply / manual launch.
+#[tauri::command]
+pub async fn update_download(state: State<'_, AppState>, url: String) -> CmdResult<String> {
+    let client = reqwest::Client::builder()
+        .user_agent("XANAXCinema-Updater")
+        .build()
+        .map_err(err)?;
+    let response = client.get(&url).send().await.map_err(err)?;
+    if !response.status().is_success() {
+        return Err(format!("HTTP {}", response.status()));
+    }
+    let bytes = response.bytes().await.map_err(err)?;
+    if bytes.len() < 1024 * 1024 {
+        return Err("Скачанный файл слишком маленький — это не приложение".into());
+    }
+    let dir = state.paths.cache.join("update");
+    tokio::fs::create_dir_all(&dir).await.map_err(err)?;
+    let name = if url.to_lowercase().contains("setup") {
+        "XANAX Cinema Setup.exe"
+    } else {
+        "XANAX Cinema.new.exe"
+    };
+    let path = dir.join(name);
+    tokio::fs::write(&path, &bytes).await.map_err(err)?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+/// Replace the running exe with the downloaded one after this process
+/// exits (detached PowerShell waiter), then relaunch. Discord-style
+/// seamless update: download → quit → swap → relaunch.
+#[tauri::command]
+pub fn update_apply(pending: String) -> CmdResult<()> {
+    let exe = std::env::current_exe().map_err(err)?;
+    let pid = std::process::id();
+    let script = r#"
+$pidToWait = [int]$env:XANAX_PID
+while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }
+Copy-Item -LiteralPath $env:XANAX_PENDING -Destination $env:XANAX_EXE -Force
+Start-Process -FilePath $env:XANAX_EXE
+"#;
+    std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+        .env("XANAX_PID", pid.to_string())
+        .env("XANAX_PENDING", &pending)
+        .env("XANAX_EXE", exe.to_string_lossy().to_string())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(err)?;
+    Ok(())
+}
+
+/// Launch a downloaded installer asset (fallback when no plain app exe
+/// is published with the release).
+#[tauri::command]
+pub fn update_run_installer(path: String) -> CmdResult<()> {
+    std::process::Command::new(&path)
+        .spawn()
+        .map_err(err)?;
+    Ok(())
+}
+
 /* ----------------------------------------------------------------- health ---------------------------------------------- */
 
 #[derive(Serialize)]

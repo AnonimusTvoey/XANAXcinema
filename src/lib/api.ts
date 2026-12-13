@@ -163,6 +163,9 @@ export const api = {
   playerNight: (enabled: boolean) => call<void>("player_night", { enabled }),
   playerSubStyle: (payload: { size: number; color: string; backface: string; delay: number }) =>
     call<void>("player_sub_style", { payload }),
+  updateDownload: (url: string) => call<string>("update_download", { url }),
+  updateApply: (pending: string) => call<void>("update_apply", { pending }),
+  updateRunInstaller: (path: string) => call<void>("update_run_installer", { path }),
   skipTimes: (payload: {
     title: string;
     originalTitle?: string;

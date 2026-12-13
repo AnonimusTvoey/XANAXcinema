@@ -9,6 +9,8 @@ import { spring } from "./lib/utils";
 import logoUrl from "./assets/logo.png";
 import { OnboardingTour } from "./components/ui/OnboardingTour";
 import { PillMascot } from "./components/ui/PillMascot";
+import { UpdateModal } from "./components/ui/UpdateModal";
+import { useUIStore } from "./store/ui";
 import { ToastViewport } from "./components/ui/Toast";
 import { SettingsProvider, useSettings } from "./store/settings";
 
@@ -29,6 +31,63 @@ function AppContent() {
   // Splash shows for a minimum beat even after settings are ready, so the
   // launch animation reads as a deliberate Apple-style intro, then fades.
   const [splashMinDone, setSplashMinDone] = useState(false);
+
+  // Update check (Discord-style): poll the latest GitHub release; the
+  // sidebar badge appears only when it is newer than the running build.
+  useEffect(() => {
+    if (window.location.hash.includes("player-overlay")) return;
+    let disposed = false;
+    const compareVersions = (a: string, b: string) => {
+      const pa = a.split(".").map((part) => Number.parseInt(part, 10) || 0);
+      const pb = b.split(".").map((part) => Number.parseInt(part, 10) || 0);
+      for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+        const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+        if (diff !== 0) return diff;
+      }
+      return 0;
+    };
+    const check = async () => {
+      try {
+        const res = await fetch(
+          "https://api.github.com/repos/AnonimusTvoey/XANAXcinema/releases/latest",
+          { headers: { Accept: "application/vnd.github+json" } },
+        );
+        if (!res.ok || disposed) return;
+        const release = (await res.json()) as {
+          tag_name?: string;
+          html_url?: string;
+          assets?: { name: string; browser_download_url: string }[];
+        };
+        const latest = String(release.tag_name ?? "").replace(/^v/i, "");
+        if (!latest) return;
+        const appInfo = await api.appInfo().catch(() => null);
+        const current = appInfo?.version ?? "1.0.0";
+        if (compareVersions(latest, current) <= 0) return;
+        const assets = Array.isArray(release.assets) ? release.assets : [];
+        const appAsset = assets.find(
+          (asset) => /\.exe$/i.test(asset.name) && !/setup/i.test(asset.name),
+        );
+        const setupAsset = assets.find((asset) => /setup\.exe$/i.test(asset.name));
+        if (!appAsset && !setupAsset) return;
+        useUIStore.getState().setUpdateInfo({
+          version: latest,
+          appAssetUrl: appAsset?.browser_download_url ?? null,
+          setupAssetUrl: setupAsset?.browser_download_url ?? null,
+          pageUrl:
+            release.html_url ??
+            "https://github.com/AnonimusTvoey/XANAXcinema/releases",
+        });
+      } catch {
+        /* offline or private repo: no badge, no noise */
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), 6 * 60 * 60 * 1000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSplashMinDone(true), 1150);
@@ -62,6 +121,7 @@ function AppContent() {
         <PlayerOverlay />
         <ToastViewport />
         <AnimatePresence>{showSplash && <Splash />}</AnimatePresence>
+        <UpdateModal />
         {showTour && (
           <OnboardingTour
             onDone={() => {

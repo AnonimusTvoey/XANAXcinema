@@ -16,6 +16,14 @@ interface UIStore {
       so only the guide mascot on the card is visible (no duplicates). */
   tourActive: boolean;
   setTourActive: (value: boolean) => void;
+  /** Latest GitHub release newer than the running build, if any. The
+      sidebar shows its update badge only while this is set. */
+  updateInfo: { version: string; appAssetUrl: string | null; setupAssetUrl: string | null; pageUrl: string } | null;
+  setUpdateInfo: (
+    value: { version: string; appAssetUrl: string | null; setupAssetUrl: string | null; pageUrl: string } | null,
+  ) => void;
+  updateModalOpen: boolean;
+  setUpdateModalOpen: (value: boolean) => void;
 }
 
 export const useUIStore = create<UIStore>((set) => ({
@@ -30,6 +38,10 @@ export const useUIStore = create<UIStore>((set) => ({
   setPipMode: (value) => set({ pipMode: value }),
   tourActive: false,
   setTourActive: (value) => set({ tourActive: value }),
+  updateInfo: null,
+  setUpdateInfo: (value) => set({ updateInfo: value }),
+  updateModalOpen: false,
+  setUpdateModalOpen: (value) => set({ updateModalOpen: value }),
 }));
 
 // sidebarHovered drives the hover-expand rail (shared by Sidebar + Titlebar).

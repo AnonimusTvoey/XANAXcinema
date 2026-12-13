@@ -187,29 +187,75 @@ export function PlayerOverlayDock() {
     };
   }, []);
 
+  const lastStateAt = useRef(0);
+  const watchdogHidden = useRef(false);
+
   useEffect(() => {
     let unlistenState: (() => void) | undefined;
     let unlistenPoke: (() => void) | undefined;
+    let unlistenClosed: (() => void) | undefined;
     let cancelled = false;
     (async () => {
-      const [a, b] = await Promise.all([
-        listen<DockState>("dock://state", (event) => setDock(event.payload)),
+      const [a, b, c] = await Promise.all([
+        listen<DockState>("dock://state", (event) => {
+          lastStateAt.current = Date.now();
+          setDock(event.payload);
+          if (watchdogHidden.current) {
+            watchdogHidden.current = false;
+            void getCurrentWindow()
+              .show()
+              .catch(() => undefined);
+          }
+        }),
         listen("dock://poke", () => poke()),
+        listen("dock://closed", () => {
+          // Player session ended: close this window definitively instead
+          // of lingering over the title page with stale controls.
+          void getCurrentWindow()
+            .close()
+            .catch(() => {
+              void getCurrentWindow()
+                .hide()
+                .catch(() => undefined);
+            });
+        }),
       ]);
       if (cancelled) {
         a();
         b();
+        c();
       } else {
         unlistenState = a;
         unlistenPoke = b;
+        unlistenClosed = c;
       }
     })();
     return () => {
       cancelled = true;
       unlistenState?.();
       unlistenPoke?.();
+      unlistenClosed?.();
       if (idleTimer.current) window.clearTimeout(idleTimer.current);
     };
+  }, []);
+
+  // Watchdog: if the main session stops streaming state (player closed
+  // without a clean event), hide so stale controls never float forever.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (
+        lastStateAt.current > 0 &&
+        Date.now() - lastStateAt.current > 2500 &&
+        !watchdogHidden.current
+      ) {
+        watchdogHidden.current = true;
+        setHover(false);
+        void getCurrentWindow()
+          .hide()
+          .catch(() => undefined);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
   }, []);
 
   // Fallback season list straight from TMDB if the main window did not
@@ -405,11 +451,11 @@ export function PlayerOverlayDock() {
             transition={{ duration: 0.2, ease: "easeOut" }}
             className="pointer-events-none absolute inset-0 z-20 grid place-items-center"
           >
-            <div className="flex flex-col items-center gap-3 rounded-[28px] border border-white/[0.20] bg-[rgba(22,22,28,0.55)] px-9 py-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_24px_60px_-16px_rgba(0,0,0,0.8)] backdrop-blur-2xl backdrop-saturate-150">
+            <div className="flex flex-col items-center gap-3 rounded-[28px] border border-white/[0.20] bg-[rgba(22,22,28,0.55)] max-w-[88vw] px-6 py-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_24px_60px_-16px_rgba(0,0,0,0.8)] backdrop-blur-2xl backdrop-saturate-150 sm:px-9 sm:py-6">
               {dock.seekToast.startsWith("Громкость") ? (
                 <>
                   <Volume2 size={36} className="text-white/90" />
-                  <p className="text-[19px] font-semibold tabular-nums text-white">
+                  <p className="text-[16px] font-semibold tabular-nums text-white sm:text-[19px]">
                     {dock.seekToast}
                   </p>
                 </>
@@ -428,14 +474,14 @@ export function PlayerOverlayDock() {
               ) : dock.seekToast.startsWith("−") ? (
                 <>
                   <RotateCcw size={36} className="text-white/90" />
-                  <p className="text-[19px] font-semibold tabular-nums text-white">
+                  <p className="text-[16px] font-semibold tabular-nums text-white sm:text-[19px]">
                     {dock.seekToast}
                   </p>
                 </>
               ) : (
                 <>
                   <RotateCw size={36} className="text-white/90" />
-                  <p className="text-[19px] font-semibold tabular-nums text-white">
+                  <p className="text-[16px] font-semibold tabular-nums text-white sm:text-[19px]">
                     {dock.seekToast}
                   </p>
                 </>

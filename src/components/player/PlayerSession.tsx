@@ -173,6 +173,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const [controlsHover, setControlsHover] = useState(true);
   const controlsIdleTimer = useRef<number | null>(null);
   const pushBoundsRef = useRef<(() => void) | null>(null);
+  const windowRectRef = useRef<{ x: number; y: number; width: number; height: number } | null>(
+    null,
+  );
   const controlsVisibleRef = useRef(true);
   const dockRef = useRef<HTMLDivElement>(null);
   const hoverRef = useRef(true);
@@ -273,7 +276,17 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         try {
           const pos = await cursorPosition();
           if (disposed) return;
+          // Only wake for cursor movement INSIDE the player window —
+          // moving the mouse over other apps must not summon controls.
+          const rect = windowRectRef.current;
+          const inside =
+            rect !== null &&
+            pos.x >= rect.x &&
+            pos.x <= rect.x + rect.width &&
+            pos.y >= rect.y &&
+            pos.y <= rect.y + rect.height;
           if (
+            inside &&
             last &&
             (Math.abs(pos.x - last.x) > 4 || Math.abs(pos.y - last.y) > 4)
           ) {
@@ -831,6 +844,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         const sync = async () => {
           try {
             const [pos, size] = await Promise.all([win.outerPosition(), win.outerSize()]);
+            windowRectRef.current = {
+              x: pos.x,
+              y: pos.y,
+              width: size.width,
+              height: size.height,
+            };
             await overlay.show().catch(() => undefined);
             await overlay.setPosition(new PhysicalPosition(pos.x, pos.y));
             await overlay.setSize(new PhysicalSize(size.width, size.height));
@@ -1105,6 +1124,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   /* ---------------------------------------------------------------- on exit */
   useEffect(() => {
     return () => {
+      // Tell the dock window to close itself right away — relying on the
+      // Rust destroy path alone left it floating over the title page
+      // after pressing Back (it kept rendering the last state forever).
+      void emitTo("player-overlay", "dock://closed", {}).catch(() => undefined);
       void persistProgress(true);
       bumpProgress();
       if (isTauri()) {
@@ -1984,7 +2007,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
                 transition={spring}
                 className="pointer-events-none absolute inset-0 z-30 grid place-items-center"
               >
-                <div className="flex flex-col items-center gap-3 rounded-[28px] border border-white/[0.20] bg-[rgba(22,22,28,0.55)] px-9 py-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_24px_60px_-16px_rgba(0,0,0,0.8)] backdrop-blur-2xl backdrop-saturate-150">
+                <div className="flex flex-col items-center gap-3 rounded-[28px] border border-white/[0.20] bg-[rgba(22,22,28,0.55)] max-w-[88vw] px-6 py-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_24px_60px_-16px_rgba(0,0,0,0.8)] backdrop-blur-2xl backdrop-saturate-150 sm:px-9 sm:py-6">
                   {hud.kind === "seek" && (
                     <>
                       {hud.delta < 0 ? (
@@ -1992,7 +2015,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
                       ) : (
                         <RotateCw size={36} className="text-white/90" />
                       )}
-                      <p className="text-[19px] font-semibold tabular-nums text-white">
+                      <p className="text-[16px] font-semibold tabular-nums text-white sm:text-[19px]">
                         {hud.delta < 0 ? "−" : "+"}
                         {Math.abs(hud.delta)} сек
                       </p>
@@ -2005,7 +2028,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
                       ) : (
                         <Volume2 size={36} className="text-white/90" />
                       )}
-                      <p className="text-[19px] font-semibold tabular-nums text-white">
+                      <p className="text-[16px] font-semibold tabular-nums text-white sm:text-[19px]">
                         {hud.muted ? "Без звука" : `${Math.round(hud.level)}%`}
                       </p>
                       <div className="h-[5px] w-[168px] overflow-hidden rounded-full bg-white/[0.16]">
