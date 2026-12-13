@@ -750,6 +750,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           case "close":
             close();
             break;
+          case "escape":
+            if (pipOnRef.current) void togglePip();
+            else if (fullscreenRef.current) void toggleFullscreen();
+            else close();
+            break;
           case "fullscreen":
             void toggleFullscreen();
             break;
@@ -804,27 +809,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         if (disposed) return;
         unlisteners.push(await win.onMoved(queueSync));
         unlisteners.push(await win.onResized(queueSync));
-        // The overlay (always-on-top, full-window) would otherwise stay
-        // above other apps and swallow their clicks after Alt-Tab.
-        // Hide it only when NEITHER window is focused (clicking dock
-        // controls focuses the overlay itself — that must stay visible).
-        unlisteners.push(
-          await win.onFocusChanged(({ payload: focused }) => {
-            void (async () => {
-              try {
-                if (focused) {
-                  await overlay.show();
-                  return;
-                }
-                await new Promise((resolve) => window.setTimeout(resolve, 90));
-                const overlayFocused = await overlay.isFocused().catch(() => false);
-                if (!overlayFocused) await overlay.hide();
-              } catch {
-                /* best-effort */
-              }
-            })();
-          }),
-        );
+        // NOTE: no focus-based hide here — the overlay is a child of the
+        // main window, so its z-order follows the main window natively
+        // (other apps cover it when active, it covers the video when the
+        // app is front). Hiding on focus events proved flaky and could
+        // leave the controls permanently invisible after startup.
       } catch {
         /* overlay window may not exist yet */
       }

@@ -12,6 +12,10 @@ interface UIStore {
       mini player and the app chrome (titlebar/sidebar) hides. */
   pipMode: boolean;
   setPipMode: (value: boolean) => void;
+  /** Onboarding tour on screen — the regular edge mascot stays hidden
+      so only the guide mascot on the card is visible (no duplicates). */
+  tourActive: boolean;
+  setTourActive: (value: boolean) => void;
 }
 
 export const useUIStore = create<UIStore>((set) => ({
@@ -24,6 +28,8 @@ export const useUIStore = create<UIStore>((set) => ({
   focusSearch: () => set((state) => ({ searchFocusSignal: state.searchFocusSignal + 1 })),
   pipMode: false,
   setPipMode: (value) => set({ pipMode: value }),
+  tourActive: false,
+  setTourActive: (value) => set({ tourActive: value }),
 }));
 
 // sidebarHovered drives the hover-expand rail (shared by Sidebar + Titlebar).

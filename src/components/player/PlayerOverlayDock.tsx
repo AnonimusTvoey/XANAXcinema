@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronLeft,
@@ -190,14 +189,84 @@ export function PlayerOverlayDock() {
 
   const visible = hover || menuOpen || (dock?.paused ?? false) || dock?.bannerKind === "ended";
 
-  // When the controls are hidden the transparent overlay window must not
-  // swallow clicks (they belong to the mpv surface / windows below).
-  // The main window re-pokes us on mouse move, which flips this back off.
+  // Keyboard shortcuts also live here: clicking dock controls can move
+  // keyboard focus to this window, and the main window would then never
+  // see Space/arrows. Mirrors the main player's bindings via actions.
   useEffect(() => {
-    void getCurrentWindow()
-      .setIgnoreCursorEvents(!visible)
-      .catch(() => undefined);
-  }, [visible]);
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        event.key === " " &&
+        target &&
+        (target.tagName === "BUTTON" ||
+          (target.tagName === "INPUT" &&
+            (target as HTMLInputElement).type === "range"))
+      ) {
+        event.preventDefault();
+        target.blur();
+        act({ type: "toggle" });
+        return;
+      }
+      switch (event.key) {
+        case " ":
+        case "k":
+          event.preventDefault();
+          act({ type: "toggle" });
+          break;
+        case "ArrowLeft":
+        case "j":
+          event.preventDefault();
+          act({ type: "skipdelta", value: -10 });
+          break;
+        case "ArrowRight":
+        case "l":
+          event.preventDefault();
+          act({ type: "skipdelta", value: 10 });
+          break;
+        case "ArrowUp":
+          event.preventDefault();
+          act({ type: "volume", value: Math.min(dock?.maxVolume ?? 130, (dock?.volume ?? 0) + 5) });
+          break;
+        case "ArrowDown":
+          event.preventDefault();
+          act({ type: "volume", value: Math.max(0, (dock?.volume ?? 0) - 5) });
+          break;
+        case "m":
+          act({ type: "mute" });
+          break;
+        case "f":
+          act({ type: "fullscreen" });
+          break;
+        case "n":
+          act({ type: "next" });
+          break;
+        case "s":
+          act({ type: "skip" });
+          break;
+        case "Escape":
+          act({ type: "escape" });
+          break;
+        case "Enter":
+          if (!target?.closest("button, a, select")) {
+            event.preventDefault();
+            act({ type: "toggle" });
+          }
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [dock?.volume, dock?.maxVolume]);
 
   if (!dock) return <div className="h-full w-full bg-transparent" />;
 
@@ -238,6 +307,12 @@ export function PlayerOverlayDock() {
       )}
       onMouseMove={poke}
       onMouseLeave={() => setHover(false)}
+      onClickCapture={(event) => {
+        const el = (event.target as HTMLElement).closest(
+          "button, input, select, a, [tabindex]",
+        );
+        if (el instanceof HTMLElement) el.blur();
+      }}
       onClick={(event) => {
         if (backgroundClick(event)) act({ type: "toggle" });
       }}

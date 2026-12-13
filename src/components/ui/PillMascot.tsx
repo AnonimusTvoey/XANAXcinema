@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { spring } from "../../lib/utils";
 import { usePlayerStore } from "../../store/player";
+import { useUIStore } from "../../store/ui";
 
 type ActionId = "jump" | "spin" | "wink" | "dance" | "ninja" | "love" | "sleep";
 
@@ -51,8 +52,10 @@ function shuffled<T>(list: T[]): T[] {
  * twice in a row, phrases cycle through a shuffled bag.
  */
 export function PillMascot() {
-  // Never over a movie: the mascot unmounts while the player is open.
+  // Never over a movie, and never duplicated during the onboarding
+  // tour (the guide mascot on the tour card is the star there).
   const playback = usePlayerStore((state) => state.playback);
+  const tourActive = useUIStore((state) => state.tourActive);
   const [peekCycle, setPeekCycle] = useState(false);
   const [hover, setHover] = useState(false);
   const [action, setAction] = useState<{ id: ActionId; nonce: number } | null>(null);
@@ -160,7 +163,7 @@ export function PillMascot() {
     later(() => setAction(null), next === "sleep" ? 1800 : 1050);
   }, [later, nextPhrase, spawnParticles]);
 
-  if (playback) return null;
+  if (playback || tourActive) return null;
 
   return (
     <motion.div
@@ -222,8 +225,10 @@ export function PillMascot() {
         aria-label="Пилюля XANAX — маскот"
         title="Пилюля XANAX"
         onClick={onPillClick}
+        initial={{ x: "130%", y: 0 }}
         animate={{
           x: peeking ? "4%" : "74%",
+          y: [0, -16, 0],
         }}
         transition={spring}
         className="relative block w-[104px] cursor-pointer bg-transparent p-0 outline-none"

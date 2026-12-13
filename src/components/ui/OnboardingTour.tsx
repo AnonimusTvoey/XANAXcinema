@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Check, X } from "lucide-react";
 import { cn, spring } from "../../lib/utils";
+import { useUIStore } from "../../store/ui";
 import { PillCharacter } from "./PillMascot";
 
 interface TourStep {
@@ -62,6 +63,13 @@ interface Rect {
 }
 
 export function OnboardingTour({ onDone }: { onDone: () => void }) {
+  // Hide the regular edge mascot for the whole tour (no duplicates);
+  // it hops back in when the tour finishes.
+  useEffect(() => {
+    useUIStore.getState().setTourActive(true);
+    return () => useUIStore.getState().setTourActive(false);
+  }, []);
+
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -74,7 +82,7 @@ export function OnboardingTour({ onDone }: { onDone: () => void }) {
     if (doneRef.current) return;
     doneRef.current = true;
     setLeaving(true);
-    window.setTimeout(onDone, 880);
+    window.setTimeout(onDone, 960);
   }, [onDone]);
 
   const measure = useCallback(() => {
@@ -229,13 +237,14 @@ export function OnboardingTour({ onDone }: { onDone: () => void }) {
             top: cardTop,
           }}
         >
-          {/* The mascot hosts the tour, peeking from behind the card. */}
+          {/* The mascot hosts the tour, sitting on top of the card so it
+              never covers the card's buttons. */}
           <motion.div
             key={`mascot-${step.id}`}
             initial={{ y: 10, rotate: -7 }}
             animate={{ y: 0, rotate: 3 }}
             transition={spring}
-            className="pointer-events-none absolute -bottom-11 right-5 w-[104px] origin-bottom-right scale-[0.55]"
+            className="pointer-events-none absolute -top-14 right-6 z-10 w-[104px] origin-bottom-right scale-[0.5]"
           >
             <PillCharacter
               winking={false}
@@ -325,9 +334,14 @@ export function OnboardingTour({ onDone }: { onDone: () => void }) {
             className="pointer-events-none absolute inset-0 grid place-items-center"
           >
             <motion.div
-              initial={{ x: 0, opacity: 0 }}
-              animate={{ x: [0, 36, 170], opacity: [0, 1, 0] }}
-              transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ x: 0, y: 0, rotate: 0, opacity: 0 }}
+              animate={{
+                x: [0, 70, window.innerWidth * 0.42],
+                y: [0, -52, 0],
+                rotate: [0, -10, 8],
+                opacity: [0, 1, 0],
+              }}
+              transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
               className="flex items-end gap-3"
             >
               <div className="rounded-2xl rounded-br-md border border-white/[0.14] bg-[rgba(22,22,28,0.82)] px-4 py-2.5 text-[12.5px] font-medium text-white/85 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_16px_40px_-12px_rgba(0,0,0,0.8)] backdrop-blur-2xl">
