@@ -98,8 +98,33 @@ async function restorePipWindow() {
     }
   };
   await step(() => win.setAlwaysOnTop(false));
-  if (!previous) {
-    // Geometry unknown (state lost): still clear PiP window flags.
+  const scale = await win.scaleFactor().catch(() => 1);
+  // Sanity gate: a stale-closure re-entry used to overwrite pipRestore
+  // with the MINI geometry, so "restore" faithfully restored a mini
+  // window (user-visible: back from PiP lands in a tiny frame). The app
+  // minimum window is 1120x720 logical — anything smaller is not a real
+  // pre-PiP geometry; fall back to a sane default window instead.
+  const sane =
+    previous !== null &&
+    previous.size.width / scale >= 1000 &&
+    previous.size.height / scale >= 620;
+  if (!sane) {
+    await step(async () => {
+      if (await win.isMaximized().catch(() => false)) await win.unmaximize();
+    });
+    await step(() => win.setSize(new LogicalSize(1440, 900)));
+    await step(async () => {
+      const monitor = await currentMonitor().catch(() => null);
+      if (!monitor) return;
+      const w = Math.round(1440 * scale);
+      const h = Math.round(900 * scale);
+      await win.setPosition(
+        new PhysicalPosition(
+          monitor.position.x + Math.max(0, Math.floor((monitor.size.width - w) / 2)),
+          monitor.position.y + Math.max(0, Math.floor((monitor.size.height - h) / 2)),
+        ),
+      );
+    });
     await step(() => win.setMinSize(new LogicalSize(1120, 720)));
     return;
   }
@@ -268,6 +293,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const chaptersKeyRef = useRef<string | null>(null);
   const skipRetryKey = useRef<string | null>(null);
   const [nightOn, setNightOn] = useState(false);
+  const nightOnRef = useRef(false);
   const [skipIntervals, setSkipIntervals] = useState<SkipInterval[]>([]);
   const [skipNonce, setSkipNonce] = useState(0);
   const skipFetchedKey = useRef<string | null>(null);
@@ -281,7 +307,13 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   menuOpenRef.current = menuOpen;
   const [pipOn, setPipOn] = useState(() => useUIStore.getState().pipMode);
   const pipOnRef = useRef(pipOn);
-  pipOnRef.current = pipOn;
+  // Sync via EFFECT, not during render: togglePip flips the ref
+  // synchronously to make rapid double-clicks race-free; a render-time
+  // assignment would be clobbered back by unrelated poll re-renders
+  // (control updates every 250ms) before the async toggle settles.
+  useEffect(() => {
+    pipOnRef.current = pipOn;
+  }, [pipOn]);
   /** Current video aspect (w/h), 0 while unknown — PiP is locked to it. */
   const videoAspectRef = useRef(0);
   videoAspectRef.current =
@@ -1969,19 +2001,22 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   );
 
   const toggleNight = useCallback(() => {
-    const next = !nightOn;
-    setNightOn(next);
+    // Ref-based (like togglePip): the dock listener captures this
+    // callback once, so reading `nightOn` state went stale — every
+    // click computed next=true and the mode could never be turned off.
     if (engineRef.current !== "native") {
       toast("Ночной режим доступен только в libmpv", "info");
       return;
     }
-    api
-      .playerNight(next)
-      .catch((error) => {
-        setNightOn(false);
-        toast("Ночной режим не применился", "error", String(error));
-      });
-  }, [nightOn]);
+    const next = !nightOnRef.current;
+    nightOnRef.current = next;
+    setNightOn(next);
+    api.playerNight(next).catch((error) => {
+      nightOnRef.current = false;
+      setNightOn(false);
+      toast("Ночной режим не применился", "error", String(error));
+    });
+  }, []);
 
   /* ------------------------------------------------------------ AniSkip */
   useEffect(() => {
@@ -2067,9 +2102,17 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       toast("Мини-плеер доступен в приложении", "info");
       return;
     }
+    // Ref-based toggle (NOT the pipOn state): the native dock captures
+    // this callback in a long-lived listener, so a state closure went
+    // stale — clicking "expand" in PiP re-entered PiP (overwriting the
+    // restore geometry with the mini geometry) and the user was trapped
+    // in the mini window. Flip the ref synchronously at entry so rapid
+    // clicks cannot race the async resize either.
+    const entering = !pipOnRef.current;
+    pipOnRef.current = !entering;
     const win = getCurrentWindow();
     try {
-      if (!pipOn) {
+      if (entering) {
         if (fullscreenRef.current) await toggleFullscreen();
         const [size, pos, maximized] = await Promise.all([
           win.outerSize(),
@@ -2114,9 +2157,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       window.setTimeout(() => pushBoundsRef.current?.(), 700);
       window.setTimeout(() => pushBoundsRef.current?.(), 1400);
     } catch (error) {
+      // Revert the optimistic ref flip (state never changed on failure).
+      pipOnRef.current = !entering;
       toast("Не удалось переключить мини-плеер", "error", String(error));
     }
-  }, [pipOn, toggleFullscreen]);
+  }, [toggleFullscreen]);
 
   /* PiP aspect lock: the mini window always matches the video aspect.
      Entering PiP (or a new stream reporting a different coded size)

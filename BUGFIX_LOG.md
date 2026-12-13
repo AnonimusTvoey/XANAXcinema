@@ -1,0 +1,45 @@
+# BUGFIX LOG — XANAX Cinema
+
+Ledger of found bugs, root causes, fix status. Update this file in the
+same commit as every fix. Statuses:
+
+- `fixed` — fixed in code, build/typecheck green
+- `fixed · awaiting manual retest` — fixed in code; needs a real click/run
+  in the desktop app to confirm (mpv surface can't be driven headlessly)
+- `known limitation` — accepted risk, mitigation in place
+- `open` — not fixed yet
+
+| # | Bug (user symptom) | Root cause | Status |
+|---|---|---|---|
+| 1 | Pause HUD overlapped the persistent Play disc — garbled Pause+Play glyph (photo) | Transient HUD and persistent paused disc rendered simultaneously, both centered | `fixed` (v1.0.1): disc suppressed while any HUD visible (`PlayerSession`, `PlayerOverlayDock`) |
+| 2 | PiP button doesn't expand mini-player back to full window | `togglePip` read `pipOn` state inside long-lived dock listener → stale closure re-ENTERED PiP instead of exiting | `fixed` (v1.0.2): ref-based toggle, synchronous flip, revert on error. Awaiting manual retest |
+| 3 | Back from PiP exits player but window stays mini-sized | Stale re-entry (#2) overwrote `pipRestore` with mini geometry; restore faithfully restored mini | `fixed` (v1.0.2): ref fix prevents overwrite + sanity gate in `restorePipWindow` (geometry < app min 1120×720 logical → sane 1440×900 centered fallback). Awaiting manual retest |
+| 4 | Night mode / volume compensation turns on, never off | `toggleNight` read stale `nightOn` in dock listener → computed `next=true` forever; web engine also never rolled back state | `fixed` (v1.0.2): ref-based, engine check first, rollback on error. Awaiting manual retest |
+| 5 | Seek while paused auto-resumed playback (native) | `seek()` unpaused after mpv seek | `fixed` (v1.0.1) |
+| 6 | Voice/quality switch while paused resumed playback; speed reset to 1× | Load effects forced `paused:false`, `playerSpeed(1)` | `fixed` (v1.0.1): preserve paused + speed across same-episode switches |
+| 7 | Hotkeys dead in RU layout (K/M/F/N/S/J/L), Space strobe on hold | `event.key` layout-dependent; no key-repeat guard | `fixed` (v1.0.1): `event.code` + repeat guard for discrete keys |
+| 8 | Esc closed player under open menus | No menu-ownership check | `fixed` (v1.0.1): `menuOpenRef` + update-modal gate |
+| 9 | Ctrl+K focused search hidden behind player | Titlebar handler unaware of player | `fixed` (v1.0.1) |
+| 10 | Global search showed movies only; genre/sort/year/rating dead in search; phantom pages | Catalog defaulted `type=movie`; TMDB `/search/multi` totals ignore client retention | `fixed` (v1.0.1): `type=all`, Rust filtered search over scanned pages with correct totals, anime genre AND |
+| 11 | Home language pills wiped `audio_language`; feed didn't refresh; Continue hidden on TMDB outage | Pill wrote `audio_language=auto`; feed gated on success block | `fixed` (v1.0.1) |
+| 12 | Play dead-end when selected source had no streams for episode | `playTarget` returned unconditionally | `fixed` (v1.0.1): fall through to autopick |
+| 13 | Autopick splash hung minutes on dead providers; cancel didn't stop toasts | No per-candidate deadlines | `fixed` (v1.0.1): 12s/20s races (invoke itself unabortable) |
+| 14 | `?play=1` re-autoplayed on Back | One-shot params never consumed | `fixed` (v1.0.1) |
+| 15 | Deleted library title "resurrected" | Removal deleted library row but not progress; merged list re-synthesized | `fixed` (v1.0.1): delete both |
+| 16 | Failed settings save looked applied until restart | Optimistic store, no rollback | `fixed` (v1.0.1): refresh-from-DB rollback |
+| 17 | Empty TMDB key broke all metadata | `""` stored and used verbatim | `fixed` (v1.0.1): empty → built-in key (client, test, health) + UI guard |
+| 18 | Overlay dock floated over other apps after minimize; zombie overlay window | Iconic sync bailed without hiding; CloseRequested intercepted overlay too | `fixed` (v1.0.1) |
+| 19 | TorrServer orphan processes / stale PID kill risk | PID slot copied not taken; failed spawns left running | `fixed` (v1.0.1): `take()` + reap on spawn failure |
+| 20 | Double-click play/pause flicker; no double-tap seek | click+dblclick pairing toggled twice | `fixed` (v1.0.1): `useTapZones` (single=toggle, side double=∓10s accumulating, center double=fullscreen) |
+| 21 | mpv init/destroy races, lock-poison leak, unbounded join (Rust deep races) | Init not serialized; join before terminate | `known limitation` — mitigated by periodic progress save (5s ticker) + close-flush; full serialization is a larger refactor, not attempted blind |
+| 22 | Tray-quit loses ≤5s of progress | Rust quit path bypasses frontend flush | `known limitation` — ticker bounds loss to ~5s |
+| 23 | No single-instance guard (second launch = second process/tray/mpv) | Plugin absent | `open` — needs new dependency; decide separately |
+
+## Verification
+
+- Every release: `npm run typecheck`, `npm run build`, `cargo check`,
+  `npm run app:build` must pass before publishing.
+- HUD/PiP/night fixes (#1–#4) require MANUAL retest in the running app:
+  pause flash, double-tap sides, PiP enter → PiP-button expand → window
+  size restored, Back-from-PiP geometry, night toggle on/off twice.
+  Headless checks cannot drive the mpv surface or dock window.
