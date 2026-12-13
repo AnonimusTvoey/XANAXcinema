@@ -82,7 +82,7 @@ function AppContent() {
       }
     };
     void check();
-    const timer = window.setInterval(() => void check(), 6 * 60 * 60 * 1000);
+    const timer = window.setInterval(() => void check(), 30 * 60 * 1000);
     return () => {
       disposed = true;
       window.clearInterval(timer);

@@ -72,6 +72,25 @@ let pipRestore: {
   maximized: boolean;
 } | null = null;
 
+/** Restore the pre-PiP window geometry (idempotent, module-level so it
+    works from close(), togglePip() and the unmount cleanup alike). */
+async function restorePipWindow() {
+  const previous = pipRestore;
+  pipRestore = null;
+  useUIStore.getState().setPipMode(false);
+  if (!previous || !isTauri()) return;
+  const win = getCurrentWindow();
+  try {
+    await win.setAlwaysOnTop(false);
+    await win.setSize(new PhysicalSize(previous.size.width, previous.size.height));
+    await win.setPosition(new PhysicalPosition(previous.pos.x, previous.pos.y));
+    if (previous.maximized) await win.maximize();
+    await win.setMinSize(new LogicalSize(1120, 720));
+  } catch {
+    /* best-effort restore */
+  }
+}
+
 interface ControlState {
   time: number;
   duration: number;
@@ -429,25 +448,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   }, []);
 
   const close = useCallback(() => {
-    // Leaving the player from PiP must restore the full window first.
+    // Back from PiP first expands back to the full player (YouTube-style);
+    // only a second Back (in the restored window) leaves the player.
     if (pipOnRef.current && isTauri()) {
-      const win = getCurrentWindow();
-      const previous = pipRestore;
-      void (async () => {
-        try {
-          await win.setAlwaysOnTop(false);
-          if (previous) {
-            await win.setSize(new PhysicalSize(previous.size.width, previous.size.height));
-            await win.setPosition(new PhysicalPosition(previous.pos.x, previous.pos.y));
-            if (previous.maximized) await win.maximize();
-          }
-          await win.setMinSize(new LogicalSize(1120, 720));
-        } catch {
-          /* window restore is best-effort on close */
-        }
-      })();
-      pipRestore = null;
-      useUIStore.getState().setPipMode(false);
+      setPipOn(false);
+      void restorePipWindow();
+      window.setTimeout(() => pushBoundsRef.current?.(), 250);
+      window.setTimeout(() => pushBoundsRef.current?.(), 800);
+      return;
     }
     if (engineRef.current === "native") {
       void api.playerPause(true).catch(() => undefined);
@@ -708,12 +716,6 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     const skipNow = skipIntervals.find(
       (interval) => control.time >= interval.start - 2 && control.time <= interval.end,
     );
-    const fallbackSkip =
-      !skipNow &&
-      !!playback.episode &&
-      control.duration > 600 &&
-      control.time >= 2 &&
-      control.time <= 270;
     void emitTo("player-overlay", "dock://state", {
       time: control.time,
       duration: control.duration,
@@ -736,14 +738,8 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       fullscreen,
       upscaleValue: upscaleMode,
       nightOn,
-      bannerKind: ended ? "ended" : skipNow || fallbackSkip ? "skip" : null,
-      bannerLabel: skipNow
-        ? skipNow.kind === "ed"
-          ? "Эндинг"
-          : "Опенинг"
-        : fallbackSkip
-          ? "Начало"
-          : undefined,
+      bannerKind: ended ? "ended" : skipNow ? "skip" : null,
+      bannerLabel: skipNow ? (skipNow.kind === "ed" ? "Эндинг" : "Опенинг") : undefined,
       endedTitle: playback.episodeTitle || playback.media.title,
       countdown,
       advancing,
@@ -896,7 +892,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         const win = getCurrentWindow();
         const sync = async () => {
           try {
-            const [pos, size] = await Promise.all([win.outerPosition(), win.outerSize()]);
+            // Client area (inner rect): the dock must cover exactly the
+            // webview/viewport the video surface occupies — the outer
+            // rect includes the undecorated frame/shadow and shifted the
+            // dock past the window edges.
+            const [pos, size] = await Promise.all([win.innerPosition(), win.innerSize()]);
             windowRectRef.current = {
               x: pos.x,
               y: pos.y,
@@ -1214,6 +1214,13 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   /* ---------------------------------------------------------------- on exit */
   useEffect(() => {
     return () => {
+      // Any exit path (Back button, route change, next-episode replace is
+      // a remount — pipRestore is module-level) must leave PiP geometry
+      // restored, never a stranded mini window over the title page.
+      if (pipOnRef.current && isTauri()) {
+        void restorePipWindow();
+        setPipOn(false);
+      }
       // Tell the dock window to close itself right away — relying on the
       // Rust destroy path alone left it floating over the title page
       // after pressing Back (it kept rendering the last state forever).
@@ -1301,21 +1308,15 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     [seek, flashHud],
   );
 
-  /** Skip to the end of the detected intro/outro; for live-action series
-      without AniSkip/chapter data, fall back to +60s within the first
-      4.5 minutes (typical post-teaser intro zone) per press. */
+  /** Skip to the end of the detected intro/outro (AniSkip data or MKV
+      chapters) — never guesses, so it cannot eat real plot footage. */
   const skipIntro = useCallback(() => {
     const timeNow = controlRef.current.time;
-    const dur = controlRef.current.duration;
     const interval = skipIntervalsRef.current.find(
       (item) => timeNow >= item.start - 2 && timeNow <= item.end,
     );
     if (interval) {
       seek(interval.end + 0.5);
-      return;
-    }
-    if (playbackRef.current.episode && dur > 600 && timeNow <= 270) {
-      seek(Math.min(timeNow + 60, Math.max(0, dur - 10)));
     }
   }, [seek]);
 
@@ -1749,17 +1750,8 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         setPipOn(true);
         useUIStore.getState().setPipMode(true);
       } else {
-        const previous = pipRestore;
-        await win.setAlwaysOnTop(false);
-        if (previous) {
-          await win.setSize(new PhysicalSize(previous.size.width, previous.size.height));
-          await win.setPosition(new PhysicalPosition(previous.pos.x, previous.pos.y));
-          if (previous.maximized) await win.maximize();
-        }
-        await win.setMinSize(new LogicalSize(1120, 720));
+        await restorePipWindow();
         setPipOn(false);
-        useUIStore.getState().setPipMode(false);
-        pipRestore = null;
       }
       window.setTimeout(() => pushBoundsRef.current?.(), 200);
       window.setTimeout(() => pushBoundsRef.current?.(), 700);
@@ -1952,18 +1944,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       )
     : undefined;
 
-  // Fallback for series without AniSkip/chapter data (live-action):
-  // offer a +60s skip during the typical post-teaser intro window.
-  const fallbackSkipActive =
-    !currentSkip &&
-    !!playback.episode &&
-    control.duration > 600 &&
-    control.time >= 2 &&
-    control.time <= 270;
-
   // Netflix-style big skip pill, floating above the controls (web engine;
-  // the native dock renders its own version from dock state).
-  const skipButton = currentSkip || fallbackSkipActive ? (
+  // the native dock renders its own version from dock state). Shown only
+  // inside a real intro/outro interval from AniSkip or MKV chapters.
+  const skipButton = currentSkip ? (
     <motion.button
       type="button"
       initial={{ opacity: 0, x: 18 }}
@@ -1974,12 +1958,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       className="absolute bottom-[124px] right-5 z-30 flex items-center gap-2 rounded-full border border-white/25 bg-white/[0.12] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_16px_40px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl backdrop-saturate-150 transition hover:bg-white/[0.20] active:scale-[0.97]"
     >
       <SkipForward size={15} />
-      Пропустить{" "}
-      {currentSkip
-        ? currentSkip.kind === "ed"
-          ? "эндинг"
-          : "интро"
-        : "начало"}
+      Пропустить {currentSkip.kind === "ed" ? "эндинг" : "интро"}
     </motion.button>
   ) : null;
 

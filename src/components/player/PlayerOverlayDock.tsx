@@ -159,8 +159,8 @@ export function PlayerOverlayDock() {
         const syncSelf = async () => {
           try {
             const [pos, size] = await Promise.all([
-              main.outerPosition(),
-              main.outerSize(),
+              main.innerPosition(),
+              main.innerSize(),
             ]);
             await self.setPosition(new PhysicalPosition(pos.x, pos.y));
             await self.setSize(new PhysicalSize(size.width, size.height));
