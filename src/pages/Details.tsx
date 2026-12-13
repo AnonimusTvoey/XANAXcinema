@@ -392,7 +392,13 @@ export function Details() {
       };
       let score = providerBonus[status.provider] ?? 0;
       const norm = (v?: string | null) =>
-        (v || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+        (v || "")
+          .toLowerCase()
+          .replaceAll("ё", "е")
+          .replace(/\b(the|a|an)\b/g, " ")
+          .replace(/[^\p{L}\p{N}]+/gu, " ")
+          .trim()
+          .replace(/\s+/g, " ");
       const title = norm(match.title);
       const note = norm(match.note);
       const qTitles = [norm(data?.title), norm(data?.originalTitle)].filter(Boolean);

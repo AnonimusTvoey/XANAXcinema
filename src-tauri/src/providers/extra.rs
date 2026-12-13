@@ -34,7 +34,48 @@ fn find_year(value: &str) -> Option<String> {
     None
 }
 
+/// Fold cross-language title variants into one token space: ё→е,
+/// ordinal words and roman numerals → digits («третья»/iii → 3, so
+/// «Дюна: Часть третья» matches a catalogue's «Дюна 3»), articles and
+/// «часть/part» dropped («The Mentalist» ≈ «Mentalist»).
+fn fold_token(token: &str) -> Option<String> {
+    let folded: String = token
+        .chars()
+        .map(|ch| if ch == 'ё' { 'е' } else { ch })
+        .collect();
+    let mapped = match folded.as_str() {
+        "the" | "a" | "an" | "часть" | "part" | "chapter" => return None,
+        "первая" | "first" | "i" => "1",
+        "вторая" | "second" | "ii" => "2",
+        "третья" | "third" | "iii" => "3",
+        "четвёртая" | "четвертая" | "fourth" | "iv" => "4",
+        "пятая" | "fifth" | "v" => "5",
+        "шестая" | "sixth" | "vi" => "6",
+        "седьмая" | "seventh" | "vii" => "7",
+        "восьмая" | "eighth" | "viii" => "8",
+        "девятая" | "ninth" | "ix" => "9",
+        "десятая" | "tenth" | "x" => "10",
+        other => other,
+    };
+    if mapped.chars().count() > 1 || mapped.chars().all(|ch| ch.is_ascii_digit()) {
+        Some(mapped.to_string())
+    } else {
+        None
+    }
+}
+
 fn norm_tokens(value: &str) -> HashSet<String> {
+    let normalized: String = value
+        .to_lowercase()
+        .chars()
+        .map(|ch| if ch.is_alphanumeric() { ch } else { ' ' })
+        .collect();
+    normalized.split_whitespace().filter_map(fold_token).collect()
+}
+
+fn norm_text(value: &str) -> String {
+    // Order-preserving (the old HashSet join scrambled word order and
+    // broke exact/containment comparisons).
     let normalized: String = value
         .to_lowercase()
         .chars()
@@ -42,16 +83,49 @@ fn norm_tokens(value: &str) -> HashSet<String> {
         .collect();
     normalized
         .split_whitespace()
-        .filter(|token| token.chars().count() > 1)
-        .map(str::to_string)
-        .collect()
-}
-
-fn norm_text(value: &str) -> String {
-    norm_tokens(value)
-        .into_iter()
+        .filter_map(fold_token)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Per-spelling match test. The old threshold counted the UNION of RU +
+/// EN query tokens, so a candidate matching only one language (the
+/// common case: site indexed by RU name, TMDB gives RU+EN) was rejected
+/// as "no match". Accept when EITHER spelling overlaps by half its
+/// tokens, contains/is-contained by the candidate, or shares its one
+/// distinctive token with a short candidate title. Details' scoring
+/// still ranks exact hits first.
+fn candidate_matches_query(query: &SearchQuery, title: &str, url: &str) -> bool {
+    let cand_tokens = norm_tokens(&format!("{title} {}", url.replace(['-', '_', '/'], " ")));
+    let cand_norm = norm_text(title);
+    for spelling in [query.title.as_str(), query.original_title.as_str()] {
+        if spelling.trim().is_empty() {
+            continue;
+        }
+        let st = norm_tokens(spelling);
+        if st.is_empty() {
+            continue;
+        }
+        let inter = st.intersection(&cand_tokens).count();
+        if inter >= st.len().div_ceil(2).max(1) {
+            return true;
+        }
+        let sn = norm_text(spelling);
+        if !cand_norm.is_empty()
+            && !sn.is_empty()
+            && (cand_norm.contains(&sn) || sn.contains(&cand_norm))
+        {
+            return true;
+        }
+        let distinctive = st
+            .iter()
+            .filter(|token| token.chars().count() >= 4)
+            .any(|token| cand_tokens.contains(token));
+        if distinctive && inter >= 1 && cand_tokens.len() <= 4 {
+            return true;
+        }
+    }
+    false
 }
 
 fn relevance(query: &SearchQuery, title: &str, note: Option<&str>, url: &str, year: Option<&str>) -> i32 {
@@ -137,12 +211,6 @@ async fn datlife_search(
         let Ok(html) = response.text().await else {
             return Vec::new();
         };
-        let query_tokens: HashSet<String> =
-            [query.title.as_str(), query.original_title.as_str()]
-                .iter()
-                .flat_map(|value| norm_tokens(value))
-                .collect();
-        let threshold = ((query_tokens.len() + 1) / 2).max(1);
         let mut results = Vec::new();
         let mut seen = HashSet::new();
         for (text, url) in util::extract_anchors(&html, base, hints) {
@@ -153,13 +221,7 @@ async fn datlife_search(
             if title.len() < 2 {
                 continue;
             }
-            let cand: HashSet<String> =
-                norm_tokens(&format!("{title} {url}")).into_iter().collect();
-            if !query_tokens.is_empty()
-                && query_tokens.intersection(&cand).count() < threshold
-                && !norm_text(&title).contains(&norm_text(&query.title))
-                && !norm_text(&title).contains(&norm_text(&query.original_title))
-            {
+            if !candidate_matches_query(query, &title, &url) {
                 continue;
             }
             let year = find_year(&title).or_else(|| find_year(&url));
@@ -360,12 +422,6 @@ fn rezka_parse_previews(html: &str, base: &str, query: &SearchQuery) -> Vec<Prov
     }
     if results.is_empty() {
         // Fallback: relevance-filtered detail anchors.
-        let query_tokens: HashSet<String> =
-            [query.title.as_str(), query.original_title.as_str()]
-                .iter()
-                .flat_map(|value| norm_tokens(value))
-                .collect();
-        let threshold = ((query_tokens.len() + 1) / 2).max(1);
         for (text, url) in util::extract_anchors(html, base, &["/films/", "/series/"]) {
             if !seen.insert(url.clone()) {
                 continue;
@@ -374,8 +430,7 @@ fn rezka_parse_previews(html: &str, base: &str, query: &SearchQuery) -> Vec<Prov
             if title.len() < 2 {
                 continue;
             }
-            let cand: HashSet<String> = norm_tokens(&format!("{title} {url}")).into_iter().collect();
-            if query_tokens.intersection(&cand).count() < threshold {
+            if !candidate_matches_query(query, &title, &url) {
                 continue;
             }
             results.push(ProviderMatch {
@@ -1171,12 +1226,6 @@ impl VideoProvider for JffTheater {
     ) -> Result<Vec<ProviderMatch>> {
         // Catalogue list, token-filtered (the site search is JS-driven).
         let html = util::fetch_text(&ctx.http, &format!("{JFF_BASE}/movie/"), Some(JFF_BASE)).await?;
-        let query_tokens: HashSet<String> =
-            [query.title.as_str(), query.original_title.as_str()]
-                .iter()
-                .flat_map(|value| norm_tokens(value))
-                .collect();
-        let threshold = ((query_tokens.len() + 1) / 2).max(1);
         let mut results = Vec::new();
         let mut seen = HashSet::new();
         for (text, url) in util::extract_anchors(&html, JFF_BASE, &["/movie/"]) {
@@ -1187,8 +1236,7 @@ impl VideoProvider for JffTheater {
             if title.len() < 2 {
                 continue;
             }
-            let cand: HashSet<String> = norm_tokens(&format!("{title} {url}")).into_iter().collect();
-            if !query_tokens.is_empty() && query_tokens.intersection(&cand).count() < threshold {
+            if !candidate_matches_query(query, &title, &url) {
                 continue;
             }
             results.push(ProviderMatch {
@@ -1329,12 +1377,6 @@ impl VideoProvider for Kinogo {
             }
         }
         let outcomes = join_all(tasks).await;
-        let query_tokens: HashSet<String> =
-            [query.title.as_str(), query.original_title.as_str()]
-                .iter()
-                .flat_map(|value| norm_tokens(value))
-                .collect();
-        let threshold = ((query_tokens.len() + 1) / 2).max(1);
         let mut results: Vec<ProviderMatch> = Vec::new();
         let mut seen = HashSet::new();
         for outcome in outcomes.into_iter().flatten() {
@@ -1347,11 +1389,7 @@ impl VideoProvider for Kinogo {
                 if title.len() < 2 {
                     continue;
                 }
-                let cand: HashSet<String> =
-                    norm_tokens(&format!("{title} {url}")).into_iter().collect();
-                if !query_tokens.is_empty()
-                    && query_tokens.intersection(&cand).count() < threshold
-                {
+                if !candidate_matches_query(query, &title, &url) {
                     continue;
                 }
                 results.push(ProviderMatch {
@@ -1484,12 +1522,6 @@ impl VideoProvider for LostFilm {
             });
         }
         let outcomes = join_all(tasks).await;
-        let query_tokens: HashSet<String> =
-            [query.title.as_str(), query.original_title.as_str()]
-                .iter()
-                .flat_map(|value| norm_tokens(value))
-                .collect();
-        let threshold = ((query_tokens.len() + 1) / 2).max(1);
         let mut results: Vec<ProviderMatch> = Vec::new();
         let mut seen = HashSet::new();
         for outcome in outcomes.into_iter().flatten() {
@@ -1506,11 +1538,7 @@ impl VideoProvider for LostFilm {
                 if title.len() < 2 {
                     continue;
                 }
-                let cand: HashSet<String> =
-                    norm_tokens(&format!("{title} {root}")).into_iter().collect();
-                if !query_tokens.is_empty()
-                    && query_tokens.intersection(&cand).count() < threshold
-                {
+                if !candidate_matches_query(query, &title, &root) {
                     continue;
                 }
                 results.push(ProviderMatch {

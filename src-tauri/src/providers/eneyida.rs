@@ -33,7 +33,7 @@ fn tokens(value: &str) -> Vec<String> {
     let normalized: String = value
         .to_lowercase()
         .chars()
-        .map(|ch| if ch.is_alphanumeric() { ch } else { ' ' })
+        .map(|ch| if ch == 'ё' { 'е' } else if ch.is_alphanumeric() { ch } else { ' ' })
         .collect();
     normalized
         .split_whitespace()
@@ -46,7 +46,7 @@ fn normalized_text(value: &str) -> String {
     let normalized: String = value
         .to_lowercase()
         .chars()
-        .map(|ch| if ch.is_alphanumeric() { ch } else { ' ' })
+        .map(|ch| if ch == 'ё' { 'е' } else if ch.is_alphanumeric() { ch } else { ' ' })
         .collect();
     normalized.split_whitespace().collect::<Vec<_>>().join(" ")
 }
