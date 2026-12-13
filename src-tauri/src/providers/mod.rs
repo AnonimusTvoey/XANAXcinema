@@ -76,6 +76,9 @@ pub struct ProviderStatus {
     pub ok: bool,
     pub error: Option<String>,
     pub matches: Vec<ProviderMatch>,
+    /// Intentionally disabled in settings — not a failure, UI shows a
+    /// neutral "выключен" badge instead of OFFLINE.
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -128,16 +131,27 @@ impl ProviderCtx {
     }
 
     pub fn stream_headers(&self, referer: &str) -> Vec<Header> {
-        let raw = http::player_headers(referer);
-        raw.split(',')
-            .filter_map(|part| {
-                let (name, value) = part.split_once(':')?;
-                Some(Header {
-                    name: name.trim().to_string(),
-                    value: value.trim().to_string(),
-                })
-            })
-            .collect()
+        // Build headers directly: the old comma-join+re-split corrupted
+        // the User-Agent (it legitimately contains a comma).
+        let mut headers = vec![Header {
+            name: "User-Agent".to_string(),
+            value: http::USER_AGENT.to_string(),
+        }];
+        let clean = referer.replace([',', '\n', '\r'], " ");
+        if !clean.trim().is_empty() {
+            headers.push(Header {
+                name: "Referer".to_string(),
+                value: clean,
+            });
+            let origin = http::origin_of(referer);
+            if !origin.is_empty() {
+                headers.push(Header {
+                    name: "Origin".to_string(),
+                    value: origin,
+                });
+            }
+        }
+        headers
     }
 }
 
@@ -217,9 +231,10 @@ impl ProviderRegistry {
                         provider: provider.id().to_string(),
                         name: provider.name().to_string(),
                         accent: provider.accent().to_string(),
-                        ok: false,
+                        ok: true,
                         error: Some("Источник отключён в настройках".to_string()),
                         matches: Vec::new(),
+                        disabled: true,
                     };
                 }
                 match tokio::time::timeout(Duration::from_secs(20), provider.search(ctx, query))
@@ -234,6 +249,7 @@ impl ProviderRegistry {
                             ok: true,
                             error: None,
                             matches,
+                            disabled: false,
                         }
                     }
                     Ok(Err(error)) => ProviderStatus {
@@ -243,6 +259,7 @@ impl ProviderRegistry {
                         ok: false,
                         error: Some(friendly_error(&error.to_string())),
                         matches: Vec::new(),
+                        disabled: false,
                     },
                     Err(_) => ProviderStatus {
                         provider: provider.id().to_string(),
@@ -251,6 +268,7 @@ impl ProviderRegistry {
                         ok: false,
                         error: Some("Источник не ответил за 20 секунд".to_string()),
                         matches: Vec::new(),
+                        disabled: false,
                     },
                 }
             }
@@ -343,7 +361,16 @@ pub fn filter_streams_for_episode(
         .cloned()
         .collect();
     if filtered.is_empty() {
-        streams
+        // Streams carry episode markers but none match the requested
+        // episode: returning everything would play the wrong episode.
+        // Only fall back to the full list when nothing is coded at all
+        // (embed-style providers where the URL itself selects episode).
+        let any_coded = streams.iter().any(|stream| stream.label.is_some());
+        if any_coded {
+            Vec::new()
+        } else {
+            streams
+        }
     } else {
         filtered
     }

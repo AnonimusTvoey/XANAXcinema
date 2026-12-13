@@ -117,6 +117,7 @@ export interface ProviderStatus {
   ok: boolean;
   error?: string | null;
   matches: ProviderMatch[];
+  disabled?: boolean;
 }
 
 export interface ProviderInfo {
@@ -278,6 +279,7 @@ export interface PlayerState {
   videoHeight: number;
   hwdec?: string | null;
   cacheSecs: number;
+  chapters: { time: number; title: string }[];
 }
 
 export interface PlayerTrack {

@@ -102,9 +102,15 @@ impl Vidsrc {
             Some(Value::Array(items)) => (
                 items
                     .iter()
-                    .filter_map(Value::as_str)
+                    .filter_map(|item| {
+                        item.as_str().map(str::to_string).or_else(|| {
+                            ["url", "file", "src", "source"]
+                                .iter()
+                                .find_map(|key| item.get(*key).and_then(Value::as_str))
+                                .map(str::to_string)
+                        })
+                    })
                     .filter(|url| url.starts_with("http"))
-                    .map(str::to_string)
                     .collect(),
                 false,
             ),
@@ -211,7 +217,13 @@ impl Vidsrc {
         if let Ok(sources) = util::fetch_json(&ctx.http, &sources_url, Some(embed)).await {
             if let Some(items) = sources.get("result").and_then(Value::as_array) {
                 for item in items.iter().take(4) {
-                    let Some(source_id) = item.get("id") else { continue };
+                    // Value::to_string() on a JSON string includes quotes —
+                    // normalize number/string ids to a bare token.
+                    let source_id = match item.get("id") {
+                        Some(Value::String(text)) => text.clone(),
+                        Some(Value::Number(number)) => number.to_string(),
+                        _ => continue,
+                    };
                     let source_url = format!("{origin}/ajax/embed/source/{source_id}");
                     if let Ok(link) = util::fetch_json(&ctx.http, &source_url, Some(embed)).await {
                         if let Some(url) = link.get("url").and_then(Value::as_str) {
@@ -328,7 +340,7 @@ impl VideoProvider for Vidsrc {
                     subtitles.push(subtitle);
                 }
             }
-            candidates.extend(util::extract_stream_urls(&html));
+            candidates.extend(util::extract_stream_urls(&html, Some(&current)));
             if !candidates.is_empty() {
                 break;
             }
@@ -340,7 +352,7 @@ impl VideoProvider for Vidsrc {
                     } else if let Ok(page) =
                         util::fetch_text(&ctx.http, &candidate, Some(&current)).await
                     {
-                        candidates.extend(util::extract_stream_urls(&page));
+                        candidates.extend(util::extract_stream_urls(&page, Some(&candidate)));
                     }
                 }
             }

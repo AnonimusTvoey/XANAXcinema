@@ -273,10 +273,17 @@ pub async fn provider_translations(
         .get(&payload.provider)
         .ok_or_else(|| format!("Неизвестный источник: {}", payload.provider))?;
     let ctx = state.provider_ctx();
-    provider
-        .translations(&ctx, &payload.url)
-        .await
-        .map_err(|error| crate::providers::friendly_error(&error.to_string()))
+    match tokio::time::timeout(
+        Duration::from_secs(20),
+        provider.translations(&ctx, &payload.url),
+    )
+    .await
+    {
+        Ok(result) => result.map_err(|error| {
+            crate::providers::friendly_error(&error.to_string())
+        }),
+        Err(_) => Err("Источник не ответил за 20 секунд".to_string()),
+    }
 }
 
 #[derive(Deserialize)]
@@ -298,10 +305,19 @@ pub async fn provider_streams(
         .get(&payload.provider)
         .ok_or_else(|| format!("Неизвестный источник: {}", payload.provider))?;
     let ctx = state.provider_ctx();
-    let streams = provider
-        .streams(&ctx, &payload.url, payload.season, payload.episode)
-        .await
-        .map_err(|error| crate::providers::friendly_error(&error.to_string()))?;
+    let streams = match tokio::time::timeout(
+        Duration::from_secs(30),
+        provider.streams(&ctx, &payload.url, payload.season, payload.episode),
+    )
+    .await
+    {
+        Ok(result) => result.map_err(|error| {
+            crate::providers::friendly_error(&error.to_string())
+        })?,
+        Err(_) => {
+            return Err("Источник не ответил за 30 секунд".to_string());
+        }
+    };
     let streams =
         crate::providers::filter_streams_for_episode(streams, payload.season, payload.episode);
     if streams.is_empty() {
@@ -687,11 +703,14 @@ async fn anilist_mal_id(client: &reqwest::Client, title: &str) -> Option<i64> {
 #[tauri::command]
 pub async fn skip_times(state: State<'_, AppState>, payload: SkipRequest) -> CmdResult<Vec<SkipInterval>> {
     let client = state.http_client();
-    let mut mal_id = anilist_mal_id(&client, payload.title.trim()).await;
+    // Original (romaji/English) titles match AniList far more reliably
+    // than localized dub titles — try them first.
+    let mut mal_id = None;
+    if let Some(original) = payload.original_title.as_deref().filter(|t| !t.trim().is_empty()) {
+        mal_id = anilist_mal_id(&client, original.trim()).await;
+    }
     if mal_id.is_none() {
-        if let Some(original) = payload.original_title.as_deref() {
-            mal_id = anilist_mal_id(&client, original.trim()).await;
-        }
+        mal_id = anilist_mal_id(&client, payload.title.trim()).await;
     }
     let Some(mal_id) = mal_id else {
         return Ok(Vec::new());

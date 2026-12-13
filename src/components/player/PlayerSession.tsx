@@ -66,6 +66,8 @@ let pipRestore: {
 interface ControlState {
   time: number;
   duration: number;
+  /** Absolute buffered-ahead position (seconds) for the buffer rail. */
+  buffered: number;
   paused: boolean;
   buffering: boolean;
   volume: number;
@@ -103,6 +105,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const [control, setControl] = useState<ControlState>({
     time: playback.startedAt && playback.startedAt > 0 ? playback.startedAt : 0,
     duration: 0,
+    buffered: 0,
     paused: true,
     buffering: true,
     volume: initialVolume,
@@ -142,8 +145,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const upscaleModeRef = useRef(upscaleMode);
   upscaleModeRef.current = upscaleMode;
   const autoSubTried = useRef(false);
+  const chaptersKeyRef = useRef<string | null>(null);
+  const skipRetryKey = useRef<string | null>(null);
   const [nightOn, setNightOn] = useState(false);
   const [skipIntervals, setSkipIntervals] = useState<SkipInterval[]>([]);
+  const [skipNonce, setSkipNonce] = useState(0);
   const skipFetchedKey = useRef<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hud, setHud] = useState<Hud | null>(null);
@@ -569,6 +575,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         update({
           time: snapshot.time,
           duration: snapshot.duration,
+          buffered: snapshot.time + (snapshot.cacheSecs ?? 0),
           paused: snapshot.paused,
           buffering: snapshot.buffering,
           volume: snapshot.volume,
@@ -591,6 +598,29 @@ export function PlayerSession({ playback }: { playback: Playback }) {
               void api.playerTrack("sub", first.id).catch(() => undefined);
               update({ subId: first.id });
             }
+          }
+        }
+        // Fallback skip ranges from embedded MKV chapters when AniSkip
+        // has nothing (non-anime series, missing AniList matches).
+        if (snapshot.chapters?.length && skipIntervalsRef.current.length === 0) {
+          const chaptersKey = snapshot.chapters
+            .map((chapter) => `${chapter.time}:${chapter.title}`)
+            .join("|");
+          if (chaptersKeyRef.current !== chaptersKey) {
+            chaptersKeyRef.current = chaptersKey;
+            const derived: SkipInterval[] = [];
+            snapshot.chapters.forEach((chapter, chapterIndex) => {
+              const end =
+                snapshot.chapters[chapterIndex + 1]?.time ?? snapshot.duration;
+              if (end <= chapter.time) return;
+              const title = chapter.title.toLowerCase();
+              if (/(opening|intro|опенинг|интро|заставк)/.test(title)) {
+                derived.push({ kind: "op", start: chapter.time, end });
+              } else if (/(ending|эндинг|концовк|финальн)/.test(title)) {
+                derived.push({ kind: "ed", start: chapter.time, end });
+              }
+            });
+            if (derived.length > 0) setSkipIntervals(derived);
           }
         }
         if (snapshot.eof && Date.now() > suppressEndedUntil.current) {
@@ -711,6 +741,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       pip: pipOn,
       seekToast: seekToastText,
       subStyle,
+      buffered: control.buffered,
     }).catch(() => undefined);
     // Option lists are read from the latest render closure; control polls
     // every 450ms re-run this effect and keep the overlay state fresh.
@@ -922,6 +953,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     update({
       time: playback.startedAt && playback.startedAt > 0 ? playback.startedAt : 0,
       duration: 0,
+      buffered: 0,
       paused: true,
       buffering: true,
       ready: false,
@@ -994,13 +1026,23 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       syncSubs();
       syncHlsAudio();
     };
-    const onTime = () =>
+    const onTime = () => {
+      let bufferedEnd = video.currentTime;
+      try {
+        if (video.buffered.length > 0) {
+          bufferedEnd = video.buffered.end(video.buffered.length - 1);
+        }
+      } catch {
+        /* buffered ranges can shift while seeking */
+      }
       update({
         time: video.currentTime,
         duration: Number.isFinite(video.duration)
           ? video.duration
           : controlRef.current.duration,
+        buffered: bufferedEnd,
       });
+    };
     const onPlay = () => {
       update({ paused: false });
       setEnded(false);
@@ -1469,12 +1511,30 @@ export function PlayerSession({ playback }: { playback: Playback }) {
 
   /* ------------------------------------------------------------ AniSkip */
   useEffect(() => {
-    if (!playback.media.isAnime || !playback.episode || control.duration <= 0) return;
+    if (!playback.episode || control.duration <= 0) return;
     if (engine === "probing") return;
     const key = `${playback.media.id}:${playback.episode}`;
     if (skipFetchedKey.current === key) return;
     skipFetchedKey.current = key;
     let active = true;
+    let retryTimer: number | undefined;
+    const finish = (intervals: SkipInterval[]) => {
+      if (!active) return;
+      if (intervals.length > 0) {
+        setSkipIntervals(intervals);
+        return;
+      }
+      // Empty result: AniList/AniSkip misses are often transient (or the
+      // first duration estimate was off) — retry once after a pause
+      // instead of never showing the skip button for this episode.
+      if (skipRetryKey.current !== key) {
+        skipRetryKey.current = key;
+        skipFetchedKey.current = null;
+        retryTimer = window.setTimeout(() => {
+          if (active) setSkipNonce((value) => value + 1);
+        }, 4000);
+      }
+    };
     api
       .skipTimes({
         title: playback.media.title,
@@ -1482,16 +1542,13 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         episode: playback.episode,
         duration: control.duration,
       })
-      .then((intervals) => {
-        if (active) setSkipIntervals(intervals);
-      })
-      .catch(() => {
-        if (active) setSkipIntervals([]);
-      });
+      .then(finish)
+      .catch(() => finish([]));
     return () => {
       active = false;
+      if (retryTimer) window.clearTimeout(retryTimer);
     };
-  }, [playback, engine, control.duration]);
+  }, [playback, engine, control.duration, skipNonce]);
 
   const toggleFullscreen = useCallback(async () => {
     if (isTauri()) {
@@ -2066,6 +2123,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           <PlayerControls
         time={control.time}
         duration={control.duration}
+        buffered={control.buffered}
         paused={control.paused}
         buffering={control.buffering}
         ready={control.ready}

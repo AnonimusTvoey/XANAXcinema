@@ -11,7 +11,7 @@ use super::{
 };
 
 const BASES: &[&str] = &["https://uakino.club", "https://uakino.best"];
-const SEARCH_HINTS: &[&str] = &["/film/", "/series/", "/seria/", "/cartoon/"];
+const SEARCH_HINTS: &[&str] = &["/film/", "/series/", "/seria/", "/cartoon/", ".html"];
 
 pub struct Uakino;
 
@@ -22,58 +22,73 @@ fn year_regex() -> &'static Regex {
 
 impl Uakino {
     async fn fetch_search(&self, ctx: &ProviderCtx, title: &str) -> Result<(String, String)> {
-        let mut last_error = None;
-        for base in BASES {
-            let search_url = format!("{base}/index.php?do=search");
-            let request = ctx
-                .http
-                .post(&search_url)
-                .form(&[
-                    ("do", "search"),
-                    ("subaction", "search"),
-                    ("story", title),
-                    ("full_search", "1"),
-                ])
-                .header("referer", format!("{base}/"))
-                .header(
-                    "user-agent",
-                    crate::api::http::USER_AGENT,
-                );
-            match request.send().await {
-                Ok(response) if response.status().is_success() => {
-                    let html = response.text().await.unwrap_or_default();
-                    if !html.trim().is_empty() {
-                        return Ok((base.to_string(), html));
+        // Race both mirrors in parallel (8s each): a hanging first mirror
+        // previously ate the whole 20s registry budget before the second
+        // was ever tried. First success wins.
+        let title_owned = title.to_string();
+        let mut pending: Vec<
+            std::pin::Pin<Box<dyn std::future::Future<Output = Result<(String, String)>> + Send>>,
+        > = BASES
+            .iter()
+            .map(|base| -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(String, String)>> + Send>> {
+                let base = *base;
+                let client = ctx.http.clone();
+                let story = title_owned.clone();
+                Box::pin(async move {
+                    let request = client
+                        .post(format!("{base}/index.php?do=search"))
+                        .form(&[
+                            ("do", "search"),
+                            ("subaction", "search"),
+                            ("story", &story),
+                            ("full_search", "1"),
+                        ])
+                        .header("referer", format!("{base}/"))
+                        .header("user-agent", crate::api::http::USER_AGENT);
+                    let response = tokio::time::timeout(
+                        std::time::Duration::from_secs(8),
+                        request.send(),
+                    )
+                    .await
+                    .map_err(|_| anyhow!("таймаут поиска UAKino"))??;
+                    if !response.status().is_success() {
+                        return Err(anyhow!(
+                            "HTTP {} от UAKino",
+                            response.status().as_u16()
+                        ));
                     }
+                    let html = response.text().await.unwrap_or_default();
+                    let lower = html.to_ascii_lowercase();
+                    if lower.contains("just a moment")
+                        || lower.contains("challenge-platform")
+                        || lower.contains("cf-browser-verification")
+                    {
+                        return Err(anyhow!("Cloudflare проверка на UAKino"));
+                    }
+                    if html.trim().is_empty() {
+                        return Err(anyhow!("Пустой ответ UAKino"));
+                    }
+                    Ok((base.to_string(), html))
+                })
+            })
+            .collect();
+
+        let mut last_error: Option<String> = None;
+        while !pending.is_empty() {
+            let (outcome, _index, remaining) =
+                futures::future::select_all(pending).await;
+            match outcome {
+                Ok(found) => return Ok(found),
+                Err(error) => {
+                    last_error = Some(error.to_string());
+                    pending = remaining;
                 }
-                Ok(response) => {
-                    last_error = Some(format!("HTTP {} от UAKino", response.status().as_u16()));
-                }
-                Err(error) => last_error = Some(error.to_string()),
             }
         }
         Err(anyhow!(
             "UAKino недоступен: {}",
             last_error.unwrap_or_else(|| "нет ответа".into())
         ))
-    }
-
-    async fn page_base(&self, ctx: &ProviderCtx) -> String {
-        // Prefer a host that is actually reachable right now.
-        for base in BASES {
-            if let Ok(response) = ctx
-                .http
-                .head(*base)
-                .header("user-agent", crate::api::http::USER_AGENT)
-                .send()
-                .await
-            {
-                if response.status().is_success() || response.status().is_redirection() {
-                    return (*base).to_string();
-                }
-            }
-        }
-        BASES[0].to_string()
     }
 }
 
@@ -153,8 +168,8 @@ impl VideoProvider for Uakino {
     }
 
     async fn translations(&self, ctx: &ProviderCtx, url: &str) -> Result<Vec<Translation>> {
-        let base = self.page_base(ctx).await;
-        let html = util::fetch_text(&ctx.http, url, Some(&format!("{base}/"))).await?;
+        let referer = format!("{}/", crate::api::http::origin_of(url));
+        let html = util::fetch_text(&ctx.http, url, Some(&referer)).await?;
         let iframes = util::extract_iframes(&html, url);
         if iframes.is_empty() {
             return Ok(vec![Translation {
@@ -220,11 +235,12 @@ impl VideoProvider for Uakino {
         _season: Option<u32>,
         _episode: Option<u32>,
     ) -> Result<Vec<StreamLink>> {
-        let html = util::fetch_text(&ctx.http, url, Some("https://uakino.club/")).await?;
+        let referer = format!("{}/", crate::api::http::origin_of(url));
+        let html = util::fetch_text(&ctx.http, url, Some(&referer)).await?;
         let voice = "UAKino";
         let mut streams = Vec::new();
         let subtitles = extract_subtitles(&html);
-        for stream_url in util::extract_stream_urls(&html) {
+        for stream_url in util::extract_stream_urls(&html, Some(url)) {
             streams.push(make_stream(
                 ctx,
                 &stream_url,
@@ -243,7 +259,7 @@ impl VideoProvider for Uakino {
                 }
                 if let Ok(nested_html) = util::fetch_text(&ctx.http, &nested, Some(url)).await {
                     let nested_subs = extract_subtitles(&nested_html);
-                    for stream_url in util::extract_stream_urls(&nested_html) {
+                    for stream_url in util::extract_stream_urls(&nested_html, Some(&nested)) {
                         streams.push(make_stream(
                             ctx,
                             &stream_url,

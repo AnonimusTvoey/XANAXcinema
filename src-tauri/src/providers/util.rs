@@ -32,6 +32,14 @@ pub fn unescape_html_source(html: &str) -> String {
     html.replace("\\/", "/")
         .replace("\\u0026", "&")
         .replace("\\u003d", "=")
+        .replace("\\u002f", "/")
+        .replace("\\u002F", "/")
+        .replace("\\u003f", "?")
+        .replace("\\u003F", "?")
+        .replace("&#x2f;", "/")
+        .replace("&#x2F;", "/")
+        .replace("&#x3f;", "?")
+        .replace("&#x3F;", "?")
         .replace("&amp;", "&")
         .replace("&#038;", "&")
         .replace("&quot;", "\"")
@@ -57,18 +65,15 @@ pub fn absolutize(base: &str, href: &str) -> String {
     if href.starts_with("http://") || href.starts_with("https://") {
         return href.to_string();
     }
+    // Proper RFC 3986 resolution (scheme-relative, root-relative with
+    // port preserved, and parent-directory-relative all handled).
+    if let Ok(parsed) = reqwest::Url::parse(base) {
+        if let Ok(joined) = parsed.join(href) {
+            return joined.to_string();
+        }
+    }
     if href.starts_with("//") {
         return format!("https:{href}");
-    }
-    if href.starts_with('/') {
-        if let Ok(parsed) = reqwest::Url::parse(base) {
-            let origin = format!(
-                "{}://{}",
-                parsed.scheme(),
-                parsed.host_str().unwrap_or_default()
-            );
-            return format!("{origin}{href}");
-        }
     }
     format!(
         "{}/{}",
@@ -110,11 +115,11 @@ fn is_ad_url(url: &str) -> bool {
     .any(|needle| lower.contains(needle))
 }
 
-pub fn extract_stream_urls(html: &str) -> Vec<String> {
+pub fn extract_stream_urls(html: &str, page_url: Option<&str>) -> Vec<String> {
     let source = unescape_html_source(html);
     let mut urls: Vec<String> = html_regex()
         .find_iter(&source)
-        .map(|m| m.as_str().trim().to_string())
+        .map(|m| m.as_str().trim_end_matches([')', ';', '}']).to_string())
         .collect();
 
     for captures in json_media_regex().captures_iter(&source) {
@@ -123,11 +128,12 @@ pub fn extract_stream_urls(html: &str) -> Vec<String> {
         }
     }
 
-    if let Some(base) = meta_base(&source) {
-        urls = urls
-            .into_iter()
-            .map(|url| absolutize(&base, &url))
-            .collect();
+    // Absolutize against <base> if present, else the page the media was
+    // found on — player-relative "/hls/..." URLs otherwise reach mpv
+    // verbatim and fail to play.
+    let base = meta_base(&source).or_else(|| page_url.map(str::to_string));
+    if let Some(base) = base {
+        urls = urls.into_iter().map(|url| absolutize(&base, &url)).collect();
     }
 
     dedupe(urls.into_iter().filter(|url| !is_ad_url(url)))
@@ -298,14 +304,27 @@ pub async fn fetch_text(client: &Client, url: &str, referer: Option<&str>) -> Re
         .await
         .with_context(|| format!("HTTP запрос не удался: {url}"))?;
     let status = response.status();
+    // reqwest decodes by charset/BOM (windows-1251 RU sites stay readable).
+    let text = response.text().await.unwrap_or_default();
     if !status.is_success() {
-        return Err(anyhow!("HTTP {} от {}", status.as_u16(), host_of(url)));
+        let snippet: String = text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(240)
+            .collect();
+        return Err(anyhow!(
+            "HTTP {} от {}: {}",
+            status.as_u16(),
+            host_of(url),
+            snippet
+        ));
     }
-    let bytes = response.bytes().await?;
-    if bytes.len() > 8 * 1024 * 1024 {
+    if text.len() > 8 * 1024 * 1024 {
         return Err(anyhow!("Ответ слишком большой"));
     }
-    Ok(String::from_utf8_lossy(&bytes).to_string())
+    Ok(text)
 }
 
 pub async fn fetch_json(client: &Client, url: &str, referer: Option<&str>) -> Result<Value> {

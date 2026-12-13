@@ -88,6 +88,13 @@ pub struct Track {
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct Chapter {
+    pub time: f64,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct PlayerState {
     pub ready: bool,
     pub time: f64,
@@ -107,6 +114,7 @@ pub struct PlayerState {
     pub video_height: i64,
     pub hwdec: Option<String>,
     pub cache_secs: f64,
+    pub chapters: Vec<Chapter>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -350,6 +358,14 @@ fn read_state(fns: &MpvFns, handle: MpvHandle) -> PlayerState {
     let duration = prop_f64(fns, handle, "duration");
     let audio_tracks = tracks_of(fns, handle, "audio");
     let sub_tracks = tracks_of(fns, handle, "sub");
+    let chapter_count = prop_f64(fns, handle, "chapter-list/count").clamp(0.0, 200.0) as i64;
+    let mut chapters = Vec::new();
+    for i in 0..chapter_count {
+        let time = prop_f64(fns, handle, &format!("chapter-list/{i}/time"));
+        let title =
+            get_property(fns, handle, &format!("chapter-list/{i}/title")).unwrap_or_default();
+        chapters.push(Chapter { time, title });
+    }
     PlayerState {
         ready: duration > 0.0,
         time: prop_f64(fns, handle, "time-pos"),
@@ -373,6 +389,7 @@ fn read_state(fns: &MpvFns, handle: MpvHandle) -> PlayerState {
         video_height: prop_f64(fns, handle, "video-params/h") as i64,
         hwdec: get_property(fns, handle, "hwdec-current").filter(|value| !value.is_empty()),
         cache_secs: prop_f64(fns, handle, "demuxer-cache-time"),
+        chapters,
     }
 }
 

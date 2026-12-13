@@ -1,4 +1,5 @@
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
@@ -45,7 +46,14 @@ pub fn base_url(ctx: &ProviderCtx) -> String {
 }
 
 fn number(value: &Value, key: &str) -> i64 {
-    value.get(key).and_then(Value::as_i64).unwrap_or(0)
+    let raw = value.get(key);
+    raw.and_then(Value::as_i64)
+        .or_else(|| raw.and_then(Value::as_f64).map(|n| n as i64))
+        .or_else(|| {
+            raw.and_then(Value::as_str)
+                .and_then(|s| s.trim().parse::<i64>().ok())
+        })
+        .unwrap_or(0)
 }
 
 pub fn parse_torrents(value: &Value) -> Vec<TorrentInfo> {
@@ -59,6 +67,7 @@ pub fn parse_torrents(value: &Value) -> Vec<TorrentInfo> {
         .map(|item| {
             let files = item
                 .get("file_stats")
+                .or_else(|| item.get("files"))
                 .and_then(Value::as_array)
                 .map(|files| {
                     files
@@ -187,18 +196,34 @@ impl VideoProvider for TorrServerProvider {
     ) -> Result<Vec<ProviderMatch>> {
         let base = base_url(ctx);
         let torrents = list(&ctx.http, &base).await?;
-        let needle = query.title.to_ascii_lowercase();
-        let tokens: Vec<&str> = needle
-            .split_whitespace()
-            .filter(|token| token.len() > 2)
-            .collect();
-        let mut matches = Vec::new();
+        // Unicode lowercase (Cyrillic titles!), both localized and
+        // original spellings, scored by token hits instead of a loose
+        // threshold that matched everything for short titles.
+        let mut tokens: Vec<String> = Vec::new();
+        for source in [query.title.as_str(), query.original_title.as_str()] {
+            for token in source.to_lowercase().split_whitespace() {
+                if token.chars().count() > 2
+                    && !tokens.iter().any(|known| known == token)
+                {
+                    tokens.push(token.to_string());
+                }
+            }
+        }
+        let mut scored: Vec<(usize, ProviderMatch)> = Vec::new();
         for torrent in torrents {
-            let haystack = format!("{} {}", torrent.title, torrent.name.clone().unwrap_or_default())
-                .to_ascii_lowercase();
-            let hits = tokens.iter().filter(|token| haystack.contains(**token)).count();
-            if tokens.is_empty() || hits >= tokens.len().saturating_sub(1) {
-                matches.push(ProviderMatch {
+            let haystack = format!(
+                "{} {}",
+                torrent.title,
+                torrent.name.clone().unwrap_or_default()
+            )
+            .to_lowercase();
+            let hits = tokens.iter().filter(|token| haystack.contains(token.as_str())).count();
+            if !tokens.is_empty() && hits == 0 {
+                continue;
+            }
+            scored.push((
+                hits,
+                ProviderMatch {
                     id: torrent.hash.clone(),
                     title: torrent.title.clone(),
                     url: format!("torrserv://{}", torrent.hash),
@@ -209,10 +234,11 @@ impl VideoProvider for TorrServerProvider {
                         humansize(torrent.size),
                         torrent.files.len()
                     )),
-                });
-            }
+                },
+            ));
         }
-        Ok(matches)
+        scored.sort_by_key(|(hits, _)| std::cmp::Reverse(*hits));
+        Ok(scored.into_iter().map(|(_, item)| item).collect())
     }
 
     async fn translations(&self, _ctx: &ProviderCtx, url: &str) -> Result<Vec<Translation>> {
@@ -241,11 +267,24 @@ impl VideoProvider for TorrServerProvider {
         if hash.is_empty() {
             return Err(anyhow!("Некорректный torrent hash"));
         }
-        let torrents = list(&ctx.http, &base).await?;
-        let Some(torrent) = torrents
-            .iter()
-            .find(|torrent| torrent.hash.eq_ignore_ascii_case(&hash))
-        else {
+        // Poll briefly for file metadata: freshly added torrents often
+        // have no file_stats on the first list response.
+        let mut torrent_opt: Option<TorrentInfo> = None;
+        for attempt in 0..9 {
+            let torrents = list(&ctx.http, &base).await?;
+            if let Some(found) = torrents
+                .into_iter()
+                .find(|torrent| torrent.hash.eq_ignore_ascii_case(&hash))
+            {
+                let has_videos = !found.files.is_empty();
+                torrent_opt = Some(found);
+                if has_videos || attempt == 8 {
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(900)).await;
+        }
+        let Some(torrent) = torrent_opt else {
             return Err(anyhow!("Торрент не найден в TorrServer"));
         };
 
@@ -255,12 +294,15 @@ impl VideoProvider for TorrServerProvider {
             .iter()
             .filter(|file| {
                 let lower = file.path.to_ascii_lowercase();
-                [".mkv", ".mp4", ".avi", ".m4v", ".webm", ".ts"]
-                    .iter()
-                    .any(|ext| lower.ends_with(ext))
+                [
+                    ".mkv", ".mp4", ".avi", ".m4v", ".webm", ".ts", ".m2ts", ".mov", ".wmv",
+                ]
+                .iter()
+                .any(|ext| lower.ends_with(ext))
             })
             .collect();
         video_files.sort_by_key(|file| std::cmp::Reverse(file.length));
+        let first_file = video_files.first().map(|file| (*file).clone());
 
         if video_files.is_empty() {
             // Metadata not loaded yet: try the MatriX query form first,
@@ -300,6 +342,21 @@ impl VideoProvider for TorrServerProvider {
                         .to_string(),
                 );
                 streams.push(link);
+            }
+            // Legacy path shape as an extra candidate for older servers
+            // that reject the MatriX query form.
+            if let Some(file) = &first_file {
+                let mut legacy = make_stream(
+                    ctx,
+                    &format!("{}?play", stream_base(&base, &hash, Some(file.id))),
+                    "torrserver",
+                    "Original",
+                    &base,
+                    Vec::new(),
+                );
+                legacy.quality = file.quality.clone();
+                legacy.label = Some("Legacy-формат".to_string());
+                streams.push(legacy);
             }
         }
         Ok(streams)

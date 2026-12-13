@@ -305,62 +305,56 @@ input[type="range"].player-range {
 }
 
 input[type="range"].player-range::-webkit-slider-runnable-track {
-  height: 3px;
+  height: 4px;
   border-radius: 99px;
   background:
-    linear-gradient(90deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.95) var(--progress), rgba(255, 255, 255, 0.18) var(--progress));
+    linear-gradient(90deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.95) var(--progress), rgba(255, 255, 255, 0.30) var(--buffered, 0%), rgba(255, 255, 255, 0.18) var(--buffered, 0%));
   transition: height 0.15s ease;
 }
 
 input[type="range"].player-range:hover::-webkit-slider-runnable-track,
 input[type="range"].player-range:active::-webkit-slider-runnable-track {
-  height: 4px;
+  height: 6px;
 }
 
 input[type="range"].player-range::-webkit-slider-thumb {
-  width: 12px;
-  height: 12px;
-  margin-top: -4.5px;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
   border-radius: 99px;
   background: #ffffff;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
-  opacity: 0;
-  transform: scale(0.6);
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+  opacity: 1;
+  transform: scale(1);
+  transition: transform 0.15s ease, margin-top 0.15s ease;
 }
 
 input[type="range"].player-range:hover::-webkit-slider-thumb,
-input[type="range"].player-range:active::-webkit-slider-thumb,
-input[type="range"].player-range:focus-visible::-webkit-slider-thumb {
-  opacity: 1;
-  transform: scale(1);
+input[type="range"].player-range:active::-webkit-slider-thumb {
+  margin-top: -4px;
+  transform: scale(1.12);
 }
 
 input[type="range"].player-range::-moz-range-track {
-  height: 3px;
+  height: 4px;
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.18);
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.30) var(--buffered, 0%), rgba(255, 255, 255, 0.18) var(--buffered, 0%));
 }
 
 input[type="range"].player-range::-moz-range-progress {
-  height: 3px;
+  height: 4px;
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.95);
 }
 
 input[type="range"].player-range::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border: none;
   border-radius: 99px;
   background: #ffffff;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-
-input[type="range"].player-range:hover::-moz-range-thumb,
-input[type="range"].player-range:active::-moz-range-thumb {
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
   opacity: 1;
 }
 

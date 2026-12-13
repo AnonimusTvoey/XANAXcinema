@@ -44,25 +44,41 @@ impl VideoProvider for Kodik {
     ) -> Result<Vec<ProviderMatch>> {
         let token = ctx.setting("kodik_token", "");
         if token.trim().is_empty() {
-            return Err(anyhow!(
-                "Kodik требует API-токен. Вставьте его в Настройках → Источники → Kodik."
-            ));
+            // Unconfigured is not "offline": empty success lets the UI
+            // show a neutral 0 instead of a dead-source badge.
+            return Ok(Vec::new());
         }
-        let url = format!(
+        let mut spellings: Vec<String> = vec![query.title.trim().to_string()];
+        let original = query.original_title.trim();
+        if !original.is_empty() && original != query.title.trim() {
+            spellings.push(original.to_string());
+        }
+        let mut matches = Vec::new();
+        let mut seen = HashSet::new();
+        let mut last_error: Option<anyhow::Error> = None;
+        for story in &spellings {
+          let url = format!(
             "{API}?token={}&title={}&limit=20&with_material_data=true",
             urlencoding::encode(token.trim()),
-            urlencoding::encode(&query.title)
-        );
-        let value = util::fetch_json(&ctx.http, &url, Some("https://kodik.info/")).await?;
-        let results = value
+            urlencoding::encode(story)
+          );
+          let value = match util::fetch_json(&ctx.http, &url, Some("https://kodik.info/")).await {
+            Ok(value) => value,
+            Err(error) => {
+                last_error = Some(error);
+                continue;
+            }
+          };
+          if let Some(api_error) = json_string(&value, "/error").filter(|s| !s.is_empty()) {
+            last_error = Some(anyhow!("Kodik: {api_error}"));
+            continue;
+          }
+          let results = value
             .get("results")
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-
-        let mut matches = Vec::new();
-        let mut seen = HashSet::new();
-        for item in results {
+          for item in results {
             let raw_link = json_string(&item, "/link")
                 .or_else(|| json_string(&item, "/player_link"))
                 .unwrap_or_default();
@@ -94,6 +110,12 @@ impl VideoProvider for Kodik {
                     poster,
                     note,
                 });
+            }
+          }
+        }
+        if matches.is_empty() {
+            if let Some(error) = last_error {
+                return Err(error);
             }
         }
         Ok(matches)
@@ -135,7 +157,9 @@ impl VideoProvider for Kodik {
                     id: format!("{url}#{}", index),
                     name,
                     kind: kind.to_string(),
-                    url: url.to_string(),
+                    // Fragment in url (not just id): the UI keys selection
+                    // and alternates on url, streams() strips it back off.
+                    url: format!("{url}#{index}"),
                 }
             })
             .collect())
@@ -152,7 +176,7 @@ impl VideoProvider for Kodik {
         let html = util::fetch_text(&ctx.http, target, Some("https://kodik.info/")).await?;
         let subtitles = extract_subtitles(&html);
         let mut streams = Vec::new();
-        for stream_url in util::extract_stream_urls(&html) {
+        for stream_url in util::extract_stream_urls(&html, Some(target)) {
             streams.push(make_stream(
                 ctx,
                 &stream_url,
@@ -165,7 +189,7 @@ impl VideoProvider for Kodik {
         if streams.is_empty() {
             for (_label, nested) in util::extract_iframes(&html, target).into_iter().take(2) {
                 if let Ok(nested_html) = util::fetch_text(&ctx.http, &nested, Some(target)).await {
-                    if let Some(stream_url) = util::extract_stream_urls(&nested_html).into_iter().next()
+                    if let Some(stream_url) = util::extract_stream_urls(&nested_html, Some(&nested)).into_iter().next()
                     {
                         streams.push(make_stream(
                             ctx,

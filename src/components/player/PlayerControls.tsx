@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AudioLines,
@@ -70,6 +70,8 @@ export const SUB_COLORS = ["#FFFFFF", "#FFE14D", "#4DD8FF", "#7DFF9E", "#FF9EC6"
 interface PlayerControlsProps {
   time: number;
   duration: number;
+  /** Absolute buffered-ahead position in seconds (for the buffer rail). */
+  buffered?: number;
   paused: boolean;
   buffering: boolean;
   ready: boolean;
@@ -121,6 +123,7 @@ const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 export function PlayerControls({
   time,
   duration,
+  buffered,
   paused,
   buffering,
   ready,
@@ -166,8 +169,34 @@ export function PlayerControls({
   onSubStyle,
 }: PlayerControlsProps) {
   const [drag, setDrag] = useState<number | null>(null);
+  const [hoverTime, setHoverTime] = useState<number | null>(null);
+  const seekRef = useRef<HTMLInputElement>(null);
   const value = drag ?? time;
   const progress = percent(value, duration);
+  const bufferedPct = percent(Math.max(buffered ?? 0, value), duration);
+
+  // Finish a scrub even if the pointer is released outside the input
+  // (otherwise `drag` sticks and the timeline freezes at that value).
+  useEffect(() => {
+    if (drag === null) return;
+    const onUp = () => {
+      onSeek(drag);
+      setDrag(null);
+    };
+    window.addEventListener("pointerup", onUp);
+    return () => window.removeEventListener("pointerup", onUp);
+  }, [drag, onSeek]);
+
+  const seekValueFromClientX = useCallback(
+    (clientX: number) => {
+      const el = seekRef.current;
+      if (!el || duration <= 0) return null;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) return null;
+      return clamp((clientX - rect.left) / rect.width, 0, 1) * duration;
+    },
+    [duration],
+  );
 
   return (
     <div className="relative z-20 shrink-0 px-2 pb-2 pt-1">
@@ -180,23 +209,58 @@ export function PlayerControls({
           </span>
 
           <div className="relative flex-1">
+            {hoverTime !== null && duration > 0 && (
+              <span
+                className="pointer-events-none absolute -top-1 z-10 -translate-x-1/2 -translate-y-full rounded-full border border-white/[0.14] bg-[rgba(22,22,28,0.82)] px-2.5 py-1 text-[10.5px] font-medium tabular-nums text-white/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl"
+                style={{
+                  left: `clamp(30px, ${percent(hoverTime, duration)}%, calc(100% - 30px))`,
+                }}
+              >
+                {formatTime(hoverTime)}
+              </span>
+            )}
             <input
+              ref={seekRef}
               type="range"
               min={0}
               max={Math.max(duration, 0.1)}
               step={0.1}
               value={clamp(value, 0, Math.max(duration, 0.1))}
               onChange={(event) => setDrag(Number(event.target.value))}
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                try {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                } catch {
+                  /* capture is a progressive enhancement */
+                }
+                const next = seekValueFromClientX(event.clientX);
+                if (next !== null) setDrag(next);
+              }}
+              onPointerMove={(event) => {
+                const next = seekValueFromClientX(event.clientX);
+                if (next !== null) setHoverTime(next);
+                if (drag !== null && next !== null && (event.buttons & 1) === 1) {
+                  setDrag(next);
+                }
+              }}
+              onPointerLeave={() => setHoverTime(null)}
               onPointerUp={() => {
                 if (drag !== null) onSeek(drag);
                 setDrag(null);
               }}
+              onPointerCancel={() => setDrag(null)}
               onKeyUp={() => {
                 if (drag !== null) onSeek(drag);
                 setDrag(null);
               }}
-              className="player-range w-full cursor-pointer"
-              style={{ "--progress": `${progress}%` } as React.CSSProperties}
+              className="player-range w-full cursor-pointer touch-none"
+              style={
+                {
+                  "--progress": `${progress}%`,
+                  "--buffered": `${bufferedPct}%`,
+                } as React.CSSProperties
+              }
             />
           </div>
 

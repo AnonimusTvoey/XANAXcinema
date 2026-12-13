@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use crate::state::setting_of;
 
-pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 XANAXCinema/1.0";
+pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML like Gecko) Chrome/131.0.0.0 Safari/537.36 XANAXCinema/1.0";
 
 #[derive(Deserialize)]
 struct DohResponse {
@@ -68,6 +68,7 @@ impl Resolve for DohResolver {
 pub fn build(settings: &HashMap<String, String>) -> Result<Client> {
     let mut builder = Client::builder()
         .user_agent(USER_AGENT)
+        .cookie_store(true)
         .timeout(Duration::from_secs(30))
         .connect_timeout(Duration::from_secs(10))
         .pool_idle_timeout(Duration::from_secs(90))
@@ -79,10 +80,15 @@ pub fn build(settings: &HashMap<String, String>) -> Result<Client> {
 
     let proxy_url = setting_of(settings, "proxy_url");
     if !proxy_url.trim().is_empty() {
-        builder = builder.proxy(
-            reqwest::Proxy::all(proxy_url.trim())
-                .with_context(|| format!("Некорректный адрес прокси: {proxy_url}"))?,
-        );
+        let mut proxy = reqwest::Proxy::all(proxy_url.trim())
+            .with_context(|| format!("Некорректный адрес прокси: {proxy_url}"))?;
+        // Loopback services (TorrServer, built-in torrent engine) must
+        // never go through the remote proxy — it would dial its own
+        // localhost and fail every request.
+        if let Some(no_proxy) = reqwest::NoProxy::from_string("127.0.0.1,localhost") {
+            proxy = proxy.no_proxy(Some(no_proxy));
+        }
+        builder = builder.proxy(proxy);
     }
 
     let doh = setting_of(settings, "doh_enabled") != "false";

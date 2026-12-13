@@ -68,6 +68,7 @@ interface DockState {
   pip?: boolean;
   seekToast?: string | null;
   subStyle?: SubStyle;
+  buffered?: number;
 }
 
 function act(payload: Record<string, unknown>) {
@@ -551,6 +552,7 @@ export function PlayerOverlayDock() {
         <PlayerControls
           time={dock.time}
           duration={dock.duration}
+          buffered={dock.buffered}
           paused={dock.paused}
           buffering={dock.buffering}
           ready={dock.ready}

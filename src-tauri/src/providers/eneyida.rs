@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
+use futures::future::join_all;
 use scraper::{Html, Selector};
 
 use super::{
@@ -260,26 +261,44 @@ impl VideoProvider for Eneyida {
             Ok(parse_search_results(&html, query))
         }
 
-        let mut results = search_once(ctx, query.title.trim(), query).await?;
+        // Search both spellings in parallel (UA catalogue indexed by UA
+        // title, TMDB may hand us RU/original). A failure of one spelling
+        // must not abort the other, and sequential searches blew the
+        // registry's 20s budget losing even completed results.
+        let mut spellings: Vec<&str> = vec![query.title.trim()];
         let original = query.original_title.trim();
         if !original.is_empty() && original != query.title.trim() {
-            // The UA catalogue is indexed by the Ukrainian title while TMDB
-            // may hand us a Russian one (and vice versa) — search both
-            // spellings, merge deduped by URL, then re-rank on the full query.
-            if let Ok(extra) = search_once(ctx, original, query).await {
-                let mut seen: HashSet<String> =
-                    results.iter().map(|candidate| candidate.url.clone()).collect();
-                for candidate in extra {
-                    if seen.insert(candidate.url.clone()) {
-                        results.push(candidate);
+            spellings.push(original);
+        }
+        let outcomes = join_all(
+            spellings
+                .iter()
+                .map(|story| search_once(ctx, story, query)),
+        )
+        .await;
+        let mut results: Vec<ProviderMatch> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut last_error: Option<anyhow::Error> = None;
+        for outcome in outcomes {
+            match outcome {
+                Ok(list) => {
+                    for candidate in list {
+                        if seen.insert(candidate.url.clone()) {
+                            results.push(candidate);
+                        }
                     }
                 }
-                results.sort_by_key(|candidate| {
-                    std::cmp::Reverse(relevance_score(query, candidate))
-                });
-                results.truncate(16);
+                Err(error) => last_error = Some(error),
             }
         }
+        if results.is_empty() {
+            if let Some(error) = last_error {
+                return Err(error);
+            }
+            return Ok(results);
+        }
+        results.sort_by_key(|candidate| std::cmp::Reverse(relevance_score(query, candidate)));
+        results.truncate(16);
         Ok(results)
     }
 
@@ -362,7 +381,7 @@ impl VideoProvider for Eneyida {
         let html = util::fetch_text(&ctx.http, url, Some(BASE)).await?;
         let subtitles = extract_subtitles(&html);
         let mut streams = Vec::new();
-        for stream_url in util::extract_stream_urls(&html) {
+        for stream_url in util::extract_stream_urls(&html, Some(url)) {
             streams.push(make_stream(
                 ctx,
                 &stream_url,
@@ -373,10 +392,17 @@ impl VideoProvider for Eneyida {
             ));
         }
         if streams.is_empty() {
-            for (_label, nested) in util::extract_iframes(&html, url).into_iter().take(3) {
+            // Same trailer filtering as translations(): ?tr=1 players are
+            // trailers and must never surface as the feature stream.
+            let mut frames = util::extract_iframes(&html, url);
+            frames.retain(|(_, frame_url)| !frame_url.contains("tr=1"));
+            for (_label, nested) in frames.into_iter().take(3) {
+                if nested == url {
+                    continue;
+                }
                 if let Ok(nested_html) = util::fetch_text(&ctx.http, &nested, Some(url)).await {
                     let nested_subs = extract_subtitles(&nested_html);
-                    for stream_url in util::extract_stream_urls(&nested_html) {
+                    for stream_url in util::extract_stream_urls(&nested_html, Some(&nested)) {
                         streams.push(make_stream(
                             ctx,
                             &stream_url,

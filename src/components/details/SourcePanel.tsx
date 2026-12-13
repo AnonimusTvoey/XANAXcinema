@@ -199,12 +199,18 @@ export function SourcePanel({
                   <span
                     className={cn(
                       "ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[8.5px] font-semibold uppercase tracking-wider",
-                      status.ok
-                        ? "bg-mint-300/10 text-mint-200/80"
-                        : "bg-rose-400/10 text-rose-200/80",
+                      status.disabled
+                        ? "bg-white/[0.06] text-white/40"
+                        : status.ok
+                          ? "bg-white/[0.08] text-white/70"
+                          : "bg-rose-400/10 text-rose-200/80",
                     )}
                   >
-                    {status.ok ? `${status.matches.length}` : "offline"}
+                    {status.disabled
+                      ? "выключен"
+                      : status.ok
+                        ? `${status.matches.length}`
+                        : "offline"}
                   </span>
                 </div>
 
