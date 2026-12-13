@@ -487,6 +487,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
             delay: ss.delay,
           })
           .catch(() => undefined);
+        // Keyboard shortcuts live on the main window: make sure the
+        // webview (not the mpv surface / dock) holds focus after load.
+        void getCurrentWindow()
+          .setFocus()
+          .catch(() => undefined);
         update({ paused: false, buffering: true });
       } catch (error) {
         if (!active) return;
@@ -787,7 +792,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         const win = getCurrentWindow();
         const sync = async () => {
           try {
-            const [pos, size] = await Promise.all([win.outerPosition(), win.outerSize()]);
+            // Client area (inner rect), NOT outer: the overlay must cover
+            // exactly the webview viewport. Outer rect includes the
+            // undecorated frame/shadow and shifted the dock down/right,
+            // clipping headers and controls off-screen.
+            const [pos, size] = await Promise.all([win.innerPosition(), win.innerSize()]);
             await overlay.setPosition(new PhysicalPosition(pos.x, pos.y));
             await overlay.setSize(new PhysicalSize(size.width, size.height));
           } catch {

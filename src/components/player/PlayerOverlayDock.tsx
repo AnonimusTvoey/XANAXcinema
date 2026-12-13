@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
+import {
+  getAllWindows,
+  getCurrentWindow,
+  PhysicalPosition,
+  PhysicalSize,
+} from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ChevronLeft,
@@ -129,6 +135,51 @@ export function PlayerOverlayDock() {
     if (idleTimer.current) window.clearTimeout(idleTimer.current);
     idleTimer.current = window.setTimeout(() => setHover(false), 2000);
   };
+
+  // Self-sync to the main window's client area. Redundant with the main
+  // window's own sync, but guarantees the dock lands exactly over the
+  // video even if the main-side listener registration ever fails.
+  useEffect(() => {
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+    const timers: number[] = [];
+    void (async () => {
+      try {
+        const windows = await getAllWindows();
+        const main = windows.find((w) => w.label === "main");
+        if (!main || disposed) return;
+        const self = getCurrentWindow();
+        const syncSelf = async () => {
+          try {
+            const [pos, size] = await Promise.all([
+              main.innerPosition(),
+              main.innerSize(),
+            ]);
+            await self.setPosition(new PhysicalPosition(pos.x, pos.y));
+            await self.setSize(new PhysicalSize(size.width, size.height));
+          } catch {
+            /* best-effort */
+          }
+        };
+        void syncSelf();
+        timers.push(
+          window.setTimeout(() => void syncSelf(), 300),
+          window.setTimeout(() => void syncSelf(), 900),
+          window.setTimeout(() => void syncSelf(), 1800),
+        );
+        if (disposed) return;
+        unlisteners.push(await main.onMoved(() => void syncSelf()));
+        unlisteners.push(await main.onResized(() => void syncSelf()));
+      } catch {
+        /* best-effort */
+      }
+    })();
+    return () => {
+      disposed = true;
+      timers.forEach((timer) => window.clearTimeout(timer));
+      unlisteners.forEach((fn) => fn());
+    };
+  }, []);
 
   useEffect(() => {
     let unlistenState: (() => void) | undefined;
