@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
   Activity,
   CheckCircle2,
@@ -119,6 +120,10 @@ export function Settings() {
   );
   const [torrPath, setTorrPath] = useState(settings.torrserver_path ?? "");
   const [kodikToken, setKodikToken] = useState(settings.kodik_token ?? "");
+  const [allohaToken, setAllohaToken] = useState(settings.alloha_token ?? "");
+  const [collapsToken, setCollapsToken] = useState(settings.collaps_token ?? "");
+  const [jacredUrl, setJacredUrl] = useState(settings.jacred_url ?? "");
+  const [jacredApikey, setJacredApikey] = useState(settings.jacred_apikey ?? "");
   const [mpvArgs, setMpvArgs] = useState(settings.mpv_extra_args ?? "");
   const [testingTmdb, setTestingTmdb] = useState(false);
   const [testingTorr, setTestingTorr] = useState(false);
@@ -136,6 +141,10 @@ export function Settings() {
   );
   useEffect(() => setTorrPath(settings.torrserver_path ?? ""), [settings.torrserver_path]);
   useEffect(() => setKodikToken(settings.kodik_token ?? ""), [settings.kodik_token]);
+  useEffect(() => setAllohaToken(settings.alloha_token ?? ""), [settings.alloha_token]);
+  useEffect(() => setCollapsToken(settings.collaps_token ?? ""), [settings.collaps_token]);
+  useEffect(() => setJacredUrl(settings.jacred_url ?? ""), [settings.jacred_url]);
+  useEffect(() => setJacredApikey(settings.jacred_apikey ?? ""), [settings.jacred_apikey]);
   useEffect(() => setMpvArgs(settings.mpv_extra_args ?? ""), [settings.mpv_extra_args]);
 
   const cache = useAsync(() => api.cacheSize(), []);
@@ -504,11 +513,55 @@ export function Settings() {
               >
                 Сохранить
               </Button>
+              <Button
+                variant="soft"
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      const picked = await openFileDialog({
+                        multiple: false,
+                        filters: [{ name: "TorrServer", extensions: ["exe"] }],
+                      });
+                      if (typeof picked === "string" && picked) {
+                        setTorrPath(picked);
+                        await save("torrserver_path", picked);
+                      }
+                    } catch {
+                      /* dialog unavailable (web preview) */
+                    }
+                  })();
+                }}
+              >
+                Выбрать…
+              </Button>
+              <Button
+                variant="soft"
+                onClick={() =>
+                  void api.openExternal("https://github.com/YouROK/TorrServer/releases")
+                }
+              >
+                Скачать
+              </Button>
             </div>
             <p className="mt-2 text-[10.5px] text-white/28">
               Если TorrServer не запущен, приложение поднимет его само при
               клике на торрент-поток и остановит при выходе.
             </p>
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[12px] font-medium text-white/80">
+                  Скачивать TorrServer автоматически
+                </p>
+                <p className="mt-0.5 text-[10.5px] leading-relaxed text-white/35">
+                  Если бинаря нет на диске — приложение само скачает официальный
+                  TorrServer с GitHub в свой кэш и запустит. Ничего устанавливать вручную не нужно.
+                </p>
+              </div>
+              <Switch
+                checked={get("torrserver_auto_download", "true") !== "false"}
+                onChange={(value) => saveBool("torrserver_auto_download", value)}
+              />
+            </div>
           </div>
         </Section>
         )}
@@ -563,7 +616,101 @@ export function Settings() {
               </Button>
             </div>
             <p className="mt-2 text-[10.5px] text-white/28">
-              Нужен для поиска аниме и сериалов на Kodik. Без токена источник вернёт ошибку.
+              Нужен для поиска аниме и сериалов на Kodik (токен — в кабинете kodikapi.com). Без токена источник ничего не найдёт.
+            </p>
+            <label className="label mt-4">Alloha / Collaps token</label>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={allohaToken}
+                onChange={(event) => setAllohaToken(event.target.value)}
+                placeholder="Alloha API token (пусто — публичный)"
+                type="password"
+                className="field flex-1 font-mono text-[11px]"
+                spellCheck={false}
+              />
+              <Button
+                variant="soft"
+                onClick={() => void save("alloha_token", allohaToken.trim())}
+              >
+                Сохранить
+              </Button>
+            </div>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={collapsToken}
+                onChange={(event) => setCollapsToken(event.target.value)}
+                placeholder="Collaps API token (пусто — публичный)"
+                type="password"
+                className="field flex-1 font-mono text-[11px]"
+                spellCheck={false}
+              />
+              <Button
+                variant="soft"
+                onClick={() => void save("collaps_token", collapsToken.trim())}
+              >
+                Сохранить
+              </Button>
+            </div>
+            <p className="mt-2 text-[10.5px] text-white/28">
+              Необязательно: без своих токенов Alloha и Collaps работают на публичных. Vibix и VeoVeo подключаются через агрегатор Kinobox без токена.
+            </p>
+            <label className="label mt-4">JacRed (свой инстанс)</label>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={jacredUrl}
+                onChange={(event) => setJacredUrl(event.target.value)}
+                placeholder="http://127.0.0.1:9117"
+                className="field flex-1 font-mono text-[11px]"
+                spellCheck={false}
+              />
+              <Button
+                variant="soft"
+                onClick={() => void save("jacred_url", jacredUrl.trim())}
+              >
+                Сохранить
+              </Button>
+            </div>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={jacredApikey}
+                onChange={(event) => setJacredApikey(event.target.value)}
+                placeholder="JacRed apikey (если задан в init.yaml)"
+                type="password"
+                className="field flex-1 font-mono text-[11px]"
+                spellCheck={false}
+              />
+              <Button
+                variant="soft"
+                onClick={() => void save("jacred_apikey", jacredApikey.trim())}
+              >
+                Сохранить
+              </Button>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setJacredUrl("https://jac.red")}
+                className="rounded-full border border-white/[0.09] bg-white/[0.04] px-2.5 py-1 text-[10px] text-white/60 transition hover:text-white"
+              >
+                Публичный узел jac.red (без ключа)
+              </button>
+              <button
+                type="button"
+                onClick={() => setJacredUrl("https://jacred.freebie.tom.ru")}
+                className="rounded-full border border-white/[0.09] bg-white/[0.04] px-2.5 py-1 text-[10px] text-white/60 transition hover:text-white"
+              >
+                Публичный узел freebie (без ключа)
+              </button>
+              <button
+                type="button"
+                onClick={() => setJacredUrl("http://127.0.0.1:9117")}
+                className="rounded-full border border-white/[0.09] bg-white/[0.04] px-2.5 py-1 text-[10px] text-white/60 transition hover:text-white"
+              >
+                Мой локальный :9117
+              </button>
+            </div>
+            <p className="mt-2 text-[10.5px] text-white/28">
+              Свой JacRed: Docker ghcr.io/jacred-fdb/jacred (порт 9117), в его конфиге укажите alloha.token — все 25 трекеров появятся одним источником здесь, просмотр — через TorrServer. Публичные узлы могут быть недоступны/лимитированы.
             </p>
           </div>
         </Section>

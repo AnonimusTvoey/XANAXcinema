@@ -1,5 +1,9 @@
+pub mod alloha;
+pub mod collaps;
 pub mod eneyida;
 pub mod extra;
+pub mod jacred;
+pub mod kinobox;
 pub mod kodik;
 pub mod torrserv;
 pub mod torrentsearch;
@@ -100,6 +104,8 @@ pub struct SearchQuery {
     pub original_title: String,
     pub year: Option<String>,
     pub tmdb_id: Option<i64>,
+    #[serde(default)]
+    pub imdb_id: Option<String>,
     #[serde(default = "movie_type")]
     pub media_type: String,
     pub season: Option<u32>,
@@ -189,6 +195,11 @@ impl ProviderRegistry {
                 Arc::new(uakino::Uakino),
                 Arc::new(eneyida::Eneyida),
                 Arc::new(kodik::Kodik),
+                Arc::new(alloha::Alloha),
+                Arc::new(collaps::Collaps),
+                Arc::new(kinobox::Vibix),
+                Arc::new(kinobox::Veoveo),
+                Arc::new(jacred::JacRed),
                 Arc::new(extra::HdRezka),
                 Arc::new(extra::GidOnline),
                 Arc::new(extra::Kinogo),
@@ -406,11 +417,111 @@ pub fn make_stream(
     }
 }
 
+/// Language tag guessed from a subtitle name/URL («Eng. full» → EN,
+/// …/ru/… → RU). Used only for display labels.
+fn subtitle_lang_tag(text: &str) -> Option<&'static str> {
+    let lower = text.to_lowercase();
+    let compact: String = lower
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .collect();
+    for (needle, tag) in [
+        ("україн", "UA"),
+        ("украин", "UA"),
+        ("ukrainian", "UA"),
+        ("російськ", "RU"),
+        ("русск", "RU"),
+        ("russian", "RU"),
+        ("english", "EN"),
+    ] {
+        if lower.contains(needle) {
+            return Some(tag);
+        }
+    }
+    for token in compact.split(|ch: char| !ch.is_alphanumeric()) {
+        match token {
+            "ru" | "rus" => return Some("RU"),
+            "uk" | "ukr" => return Some("UA"),
+            "en" | "eng" => return Some("EN"),
+            _ => {}
+        }
+    }
+    // Path-segment form (…/ru/…, …/eng/…) also survives separators
+    // because we split the raw lowercased text on non-letters above;
+    // the compact pass covers «eng-full» style names.
+    if compact.contains("eng") && (compact.contains("full") || compact.contains("sub")) {
+        return Some("EN");
+    }
+    None
+}
+
+fn subtitle_label(url: &str, name: Option<&str>, index: usize) -> (String, Option<String>) {
+    let format_name = if url.to_lowercase().contains(".srt") {
+        "SRT"
+    } else {
+        "WebVTT"
+    };
+    if let Some(name) = name.map(str::trim).filter(|s| !s.is_empty()) {
+        let lang = subtitle_lang_tag(name).or_else(|| subtitle_lang_tag(url));
+        let label = match lang {
+            Some(tag) => format!("Субтитры {tag} • {name}"),
+            None => format!("Субтитры • {name}"),
+        };
+        return (label, lang.map(str::to_lowercase));
+    }
+    match subtitle_lang_tag(url) {
+        Some(tag) => (
+            format!("Субтитры {tag} ({format_name})"),
+            Some(tag.to_lowercase()),
+        ),
+        None => (
+            format!("Субтитры {} ({format_name})", index + 1),
+            None,
+        ),
+    }
+}
+
 /// Best-effort extraction of subtitle tracks next to a player script.
+/// Named `cc:[{url,name}]` objects (Collaps/Venom) win over bare URLs:
+/// their track names («Eng. full») become the display label. Unnamed
+/// tracks get a language tag from the URL or a positional number so
+/// several tracks stay distinguishable in the player menu.
 pub fn extract_subtitles(html: &str) -> Vec<Subtitle> {
     let source = util::unescape_html_source(html);
     let mut seen = std::collections::HashSet::new();
-    let mut subtitles = Vec::new();
+    let mut subtitles: Vec<Subtitle> = Vec::new();
+    let push = |url: &str,
+                name: Option<&str>,
+                seen: &mut std::collections::HashSet<String>,
+                subtitles: &mut Vec<Subtitle>| {
+        let url = if url.starts_with("//") {
+            format!("https:{url}")
+        } else {
+            url.to_string()
+        };
+        if !seen.insert(url.clone()) {
+            return;
+        }
+        let (label, lang) = subtitle_label(&url, name, subtitles.len());
+        subtitles.push(Subtitle { url, label, lang });
+    };
+
+    // Named objects, both key orders, confined to one {...} object.
+    let named_patterns = [
+        r#"(?i)"url"\s*:\s*["']([^"']+?\.(?:vtt|srt)[^"']*)["'][^}]{0,120}?"name"\s*:\s*"([^"]{1,80})""#,
+        r##"(?i)"name"\s*:\s*"([^"]{1,80})"[^}]{0,120}?"(?:url|src|file)"\s*:\s*["']([^"']+?\.(?:vtt|srt)[^"']*)["']"##,
+    ];
+    if let Ok(regex) = regex::Regex::new(named_patterns[0]) {
+        for captures in regex.captures_iter(&source) {
+            push(&captures[1], Some(&captures[2]), &mut seen, &mut subtitles);
+        }
+    }
+    if let Ok(regex) = regex::Regex::new(named_patterns[1]) {
+        for captures in regex.captures_iter(&source) {
+            push(&captures[2], Some(&captures[1]), &mut seen, &mut subtitles);
+        }
+    }
+
     let patterns = [
         r#"(?i)(?:subtitle|sub|vtt|srt|captions?)\s*[:=]\s*["']([^"']+?\.(?:vtt|srt)[^"']*)["']"#,
         r#"(?i)(?:https?:)?//[^"'\s\\<>]+?\.(?:vtt|srt)(?:\?[^"'\s\\<>]*)?"#,
@@ -423,28 +534,12 @@ pub fn extract_subtitles(html: &str) -> Vec<Subtitle> {
                     .map(|m| m.as_str())
                     .or_else(|| captures.get(0).map(|m| m.as_str()));
                 if let Some(url) = url {
-                    let url = if url.starts_with("//") {
-                        format!("https:{url}")
-                    } else {
-                        url.to_string()
-                    };
-                    if seen.insert(url.clone()) {
-                        let label = if url.ends_with(".srt") {
-                            "Субтитры (SRT)"
-                        } else {
-                            "Субтитры (WebVTT)"
-                        };
-                        subtitles.push(Subtitle {
-                            url,
-                            label: label.to_string(),
-                            lang: None,
-                        });
-                    }
+                    push(url, None, &mut seen, &mut subtitles);
                 }
             }
         }
     }
-    subtitles.truncate(6);
+    subtitles.truncate(8);
     subtitles
 }
 

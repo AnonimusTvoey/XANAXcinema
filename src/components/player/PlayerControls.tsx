@@ -360,7 +360,7 @@ export function PlayerControls({
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
                 minimal
-                className="hidden w-[84px] md:block"
+                className="hidden w-[96px] md:block"
                 value={String(speed)}
                 options={speeds.map((item) => ({
                   value: String(item),
@@ -402,7 +402,7 @@ export function PlayerControls({
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
                 minimal
-                className="hidden w-[124px] sm:block"
+                className="hidden w-[150px] sm:block"
                 value={audioValue}
                 options={audioOptions}
                 onChange={onAudio}
@@ -414,7 +414,7 @@ export function PlayerControls({
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
                 minimal
-                className="hidden w-[124px] lg:block"
+                className="hidden w-[150px] lg:block"
                 value={voiceValue || ""}
                 options={voiceOptions}
                 onChange={onVoice}

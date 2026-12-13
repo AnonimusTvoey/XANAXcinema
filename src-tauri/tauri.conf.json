@@ -35,10 +35,11 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
     "category": "Entertainment",
     "shortDescription": "Native cinema for movies, series and anime",
     "longDescription": "XANAX Cinema — a fast, ad-free native desktop player for movies, series and anime with Ukrainian, Russian and original audio.",
+    "resources": ["libmpv-2.dll"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -49,6 +50,11 @@
       "webviewInstallMode": {
         "type": "downloadBootstrapper",
         "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Russian", "English"],
+        "installerHooks": "installer-hooks.nsh"
       }
     }
   }

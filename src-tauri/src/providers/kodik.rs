@@ -205,9 +205,19 @@ impl VideoProvider for Kodik {
             }
         }
         if streams.is_empty() {
-            return Err(anyhow!(
-                "Kodik защищает поток. Выберите другой источник для этого тайтла."
-            ));
+            // Player page itself is the fallback surface.
+            let mut link = make_stream(
+                ctx,
+                target,
+                "kodik",
+                "Kodik",
+                target,
+                subtitles.clone(),
+            );
+            link.kind = "iframe".to_string();
+            link.quality = "WEB".to_string();
+            link.label = Some("Веб-плеер Kodik".to_string());
+            return Ok(vec![link]);
         }
         Ok(streams)
     }

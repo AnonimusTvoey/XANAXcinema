@@ -192,3 +192,90 @@ export function clamp(value: number, min: number, max: number): number {
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10);
 }
+
+/* ---------------------------------------------------------- voice naming
+   Provider voice names are raw studio tags («ТВ3», «Universal Russia»,
+   «Eng.Original», «delete»). Users should read «whose dub is this and
+   in which language», so detection + display live in one place. */
+
+export type VoiceLang = "uk" | "ru" | "original" | "sub" | "voice";
+
+const KNOWN_STUDIOS: { match: RegExp; lang: VoiceLang; display: string }[] = [
+  { match: /тв[- ]?3|tv[- ]?3/, lang: "ru", display: "ТВ-3" },
+  { match: /universal\s*russia/, lang: "ru", display: "Universal Russia" },
+  { match: /lostfilm/, lang: "ru", display: "LostFilm" },
+  { match: /baibako/, lang: "ru", display: "BaibaKo" },
+  { match: /tvshows/, lang: "ru", display: "TVShows" },
+  { match: /кубик/, lang: "ru", display: "Кубик в кубе" },
+  { match: /jaskier/, lang: "ru", display: "Jaskier" },
+  { match: /red\s*head/, lang: "ru", display: "Red Head Sound" },
+  { match: /alexfilm/, lang: "ru", display: "AlexFilm" },
+  { match: /cold\s*film/, lang: "uk", display: "Cold Film" },
+  { match: /goblin|гоблін|гоблин/, lang: "uk", display: "Goblin" },
+  { match: /гуртом/, lang: "uk", display: "Гуртом" },
+  { match: /hdrezka|хдрезка/, lang: "voice", display: "HDRezka" },
+  { match: /gidonline|гідонлайн|гидонлайн/, lang: "voice", display: "ГидОнлайн" },
+];
+
+export function voiceLang(name: string, kind?: string): VoiceLang {
+  const text = `${name ?? ""} ${kind ?? ""}`.toLowerCase();
+  if (kind === "sub" || /субтитр|subtitle|caption|forced/.test(text)) return "sub";
+  if (kind === "original" || /оригин|original|\beng\b|english/.test(text)) return "original";
+  if (/україн|украин|ukrainian/.test(text)) return "uk";
+  if (/рус|російськ|russia|russian/.test(text)) return "ru";
+  for (const studio of KNOWN_STUDIOS) {
+    if (studio.match.test(text) && studio.lang !== "voice") return studio.lang;
+  }
+  return "voice";
+}
+
+function cleanVoiceName(name: string): string {
+  return (name ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^(дубляж|озвучка|озвучування|voice|dub)\s*[:•-]?\s*/i, "")
+    .replace(/\s+delete$/i, "")
+    .trim();
+}
+
+export function voiceLabel(name: string, kind?: string): string {
+  const cleaned = cleanVoiceName(name);
+  if (!cleaned) return "Без названия";
+  const lang = voiceLang(cleaned, kind);
+  const text = cleaned.toLowerCase();
+
+  if (lang === "original") {
+    if (/commentar|коммент/.test(text)) return "Оригинал с комментариями (EN)";
+    if (/^(eng|en|english)?\.?\s*(original|orig|оригін\w*|оригинал\w*)\s*$/i.test(cleaned)) {
+      return "Оригинал (EN)";
+    }
+    return cleaned;
+  }
+
+  if (lang === "sub") {
+    const tag = /eng|англ/.test(text)
+      ? "EN"
+      : /укр|ukr/.test(text)
+        ? "UA"
+        : /рус|rus/.test(text)
+          ? "RU"
+          : "";
+    const generic = /^(субтитр\w*|subtitle|caption)/i.test(cleaned);
+    return generic
+      ? `Субтитры${tag ? ` ${tag}` : ""}`
+      : `Субтитры${tag ? ` ${tag}` : ""} • ${cleaned}`;
+  }
+
+  const studio =
+    KNOWN_STUDIOS.find((entry) => entry.match.test(text))?.display ?? cleaned;
+
+  if (lang === "ru") {
+    if (/^(русск|російськ)/i.test(cleaned)) return cleaned;
+    return `Русская озвучка • ${studio}`;
+  }
+  if (lang === "uk") {
+    if (/^(українськ|украинск)/i.test(cleaned)) return cleaned;
+    return `Украинская озвучка • ${studio}`;
+  }
+  return cleaned;
+}

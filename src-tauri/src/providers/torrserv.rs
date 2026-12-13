@@ -131,6 +131,73 @@ pub fn kill_started_server() {
     }
 }
 
+const TORRSERVER_RELEASES_API: &str =
+    "https://api.github.com/repos/YouROK/TorrServer/releases/latest";
+const TORRSERVER_ASSET: &str = "TorrServer-windows-amd64.exe";
+
+/// Download the official TorrServer MatriX Windows build from the
+/// latest GitHub release into `<cache>/torrserver/TorrServer.exe`.
+/// Returns the path when the binary is already there.
+pub async fn download_server(
+    client: &reqwest::Client,
+    cache_dir: &std::path::Path,
+) -> Result<std::path::PathBuf> {
+    let dir = cache_dir.join("torrserver");
+    let exe = dir.join("TorrServer.exe");
+    if exe.is_file() {
+        return Ok(exe);
+    }
+    let release = util::fetch_json(client, TORRSERVER_RELEASES_API, None)
+        .await
+        .map_err(|error| anyhow!("Не удалось проверить релиз TorrServer: {error}"))?;
+    let assets = release
+        .get("assets")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let asset = assets
+        .iter()
+        .find(|asset| {
+            asset.get("name").and_then(Value::as_str) == Some(TORRSERVER_ASSET)
+        })
+        .or_else(|| {
+            assets.iter().find(|asset| {
+                let name = asset.get("name").and_then(Value::as_str).unwrap_or_default();
+                name.contains("windows-amd64") && name.ends_with(".exe") && !name.contains("gst")
+            })
+        })
+        .ok_or_else(|| anyhow!("В последнем релизе TorrServer нет Windows-сборки."))?;
+    let url = asset
+        .get("browser_download_url")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow!("Релиз TorrServer не дал ссылку на файл."))?;
+    let response = client
+        .get(url)
+        .header("user-agent", crate::api::http::USER_AGENT)
+        .send()
+        .await
+        .map_err(|error| anyhow!("Скачивание TorrServer не удалось: {error}"))?;
+    if !response.status().is_success() {
+        return Err(anyhow!(
+            "Скачивание TorrServer: HTTP {}",
+            response.status().as_u16()
+        ));
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| anyhow!("Скачивание TorrServer прервалось: {error}"))?;
+    // Sanity: a real PE executable, not an HTML error page.
+    if bytes.len() < 10_000_000 || bytes.first() != Some(&b'M') || bytes.get(1) != Some(&b'Z') {
+        return Err(anyhow!("Скачанный файл не похож на TorrServer.exe."));
+    }
+    std::fs::create_dir_all(&dir)?;
+    let tmp = dir.join("TorrServer.exe.tmp");
+    std::fs::write(&tmp, &bytes)?;
+    std::fs::rename(&tmp, &exe)?;
+    Ok(exe)
+}
+
 fn server_candidates(hint: Option<&str>) -> Vec<std::path::PathBuf> {
     let mut candidates: Vec<std::path::PathBuf> = Vec::new();
     if let Some(hint) = hint.filter(|h| !h.trim().is_empty()) {
@@ -141,6 +208,13 @@ fn server_candidates(hint: Option<&str>) -> Vec<std::path::PathBuf> {
             candidates.push(dir.join("TorrServer.exe"));
             candidates.push(dir.join("TorrServer").join("TorrServer.exe"));
         }
+    }
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        candidates.push(
+            std::path::PathBuf::from(profile)
+                .join("Downloads")
+                .join("TorrServer.exe"),
+        );
     }
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
         candidates.push(
@@ -161,6 +235,8 @@ pub async fn ensure_server(
     client: &reqwest::Client,
     base: &str,
     exe_hint: Option<&str>,
+    cache_dir: Option<&std::path::Path>,
+    auto_download: bool,
 ) -> Result<()> {
     if list(client, base).await.is_ok() {
         return Ok(());
@@ -171,14 +247,27 @@ pub async fn ensure_server(
             "TorrServer недоступен по адресу {base}. Проверьте адрес в настройках."
         ));
     }
-    let candidate = server_candidates(exe_hint)
+    let mut candidate = server_candidates(exe_hint)
         .into_iter()
-        .find(|path| path.is_file())
-        .ok_or_else(|| {
-            anyhow!(
-                "TorrServer не запущен и не найден на диске. Скачайте TorrServer или укажите путь к нему в Настройках → Сеть."
-            )
-        })?;
+        .find(|path| path.is_file());
+    if candidate.is_none() {
+        if let Some(dir) = cache_dir {
+            let cached = dir.join("torrserver").join("TorrServer.exe");
+            if cached.is_file() {
+                candidate = Some(cached);
+            }
+        }
+    }
+    if candidate.is_none() && auto_download {
+        if let Some(dir) = cache_dir {
+            candidate = Some(download_server(client, dir).await?);
+        }
+    }
+    let candidate = candidate.ok_or_else(|| {
+        anyhow!(
+            "TorrServer не запущен и не найден на диске. Включите автоскачивание в Настройках → Сеть, скачайте TorrServer кнопкой там же или укажите путь к нему."
+        )
+    })?;
     #[allow(unused_mut)]
     let mut command = std::process::Command::new(&candidate);
     #[cfg(windows)]
@@ -197,7 +286,7 @@ pub async fn ensure_server(
     if let Ok(mut slot) = TORR_SERVER_PID.lock() {
         *slot = Some(child.id());
     }
-    for _ in 0..10 {
+    for _ in 0..20 {
         tokio::time::sleep(Duration::from_millis(700)).await;
         if list(client, base).await.is_ok() {
             return Ok(());
@@ -239,6 +328,30 @@ pub async fn add(client: &reqwest::Client, base: &str, link: &str) -> Result<Val
 pub async fn test(client: &reqwest::Client, base: &str) -> Result<usize> {
     let torrents = list(client, base).await?;
     Ok(torrents.len())
+}
+
+/// Does a torrent file path look like season X episode Y?
+/// Handles the common release-name shapes: S01E05, s1e5, 1x05 and
+/// the Russian «сезон 1 серия 5» / «1 сезон 5 серия» forms.
+pub fn episode_file_matches(path: &str, season: u32, episode: u32) -> bool {
+    let lower = path.to_lowercase();
+    let compact: String = lower
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .collect();
+    let patterns = [
+        format!("s{season:02}e{episode:02}"),
+        format!("s{season}e{episode:02}"),
+        format!("s{season:02}e{episode}"),
+        format!("s{season}e{episode}"),
+        format!("{season}x{episode:02}"),
+        format!("{season}x{episode}"),
+        format!("сезон{season}серия{episode}"),
+        format!("сезон{season}эпизод{episode}"),
+        format!("{season}сезон{episode}серия"),
+        format!("season{season}episode{episode}"),
+    ];
+    patterns.iter().any(|pattern| compact.contains(pattern.as_str()))
 }
 
 fn stream_base(base: &str, hash: &str, file_id: Option<i64>) -> String {
@@ -345,8 +458,8 @@ impl VideoProvider for TorrServerProvider {
         &self,
         ctx: &ProviderCtx,
         url: &str,
-        _season: Option<u32>,
-        _episode: Option<u32>,
+        season: Option<u32>,
+        episode: Option<u32>,
     ) -> Result<Vec<StreamLink>> {
         let base = base_url(ctx);
         let hash = url
@@ -392,7 +505,18 @@ impl VideoProvider for TorrServerProvider {
                 .any(|ext| lower.ends_with(ext))
             })
             .collect();
-        video_files.sort_by_key(|file| std::cmp::Reverse(file.length));
+        // Files matching the requested episode sort first (release
+        // packs name them S01E05-style); size breaks remaining ties.
+        video_files.sort_by(|a, b| {
+            let score = |file: &TorrentFile| -> (bool, i64) {
+                let matches = match (season, episode) {
+                    (Some(s), Some(e)) => episode_file_matches(&file.path, s, e),
+                    _ => false,
+                };
+                (matches, file.length)
+            };
+            score(b).cmp(&score(a))
+        });
         let first_file = video_files.first().map(|file| (*file).clone());
 
         if video_files.is_empty() {
@@ -427,8 +551,8 @@ impl VideoProvider for TorrServerProvider {
                 link.quality = file.quality.clone();
                 link.label = Some(
                     file.path
-                        .split(['/', '\\'])
-                        .last()
+                        .rsplit(['/', '\\'])
+                        .next()
                         .unwrap_or(&file.path)
                         .to_string(),
                 );

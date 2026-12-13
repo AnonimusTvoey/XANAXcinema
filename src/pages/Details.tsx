@@ -30,6 +30,8 @@ import type {
   ProviderStatus,
   StreamLink,
   Translation,
+  UnifiedVoice,
+  UnifiedVoiceOption,
 } from "../lib/types";
 import { useAsync } from "../hooks/useAsync";
 import { useDragScroll } from "../hooks/useDragScroll";
@@ -56,6 +58,8 @@ import {
   percent,
   qualityRank,
   statusMeta,
+  voiceLabel,
+  voiceLang,
 } from "../lib/utils";
 import logoUrl from "../assets/logo.png";
 
@@ -193,6 +197,11 @@ export function Details() {
   );
   const [streams, setStreams] = useState<StreamLink[]>([]);
   const [streamsLoading, setStreamsLoading] = useState(false);
+  // Unified dub list: every voice from every source merged into one.
+  const [unifiedVoices, setUnifiedVoices] = useState<UnifiedVoice[] | null>(null);
+  const [unifiedLoading, setUnifiedLoading] = useState(false);
+  const [unifiedName, setUnifiedName] = useState<string | null>(null);
+  const unifiedAlternatesRef = useRef<{ key: string; list: StreamLink[] } | null>(null);
   // Instant-start splash: shown the moment Play is pressed, while the
   // source search + autopick runs behind it. Token-guarded so Cancel
   // (or a second press) invalidates the in-flight attempt.
@@ -315,9 +324,9 @@ export function Details() {
     [isTv],
   );
 
-  const pickTranslation = useCallback(
-    (list: Translation[]): Translation | null => {
-      if (!list.length) return null;
+  const rankTranslations = useCallback(
+    (list: Translation[]): Translation[] => {
+      if (!list.length) return [];
       const prefSetting = get("audio_language", "auto");
       const meta = get("metadata_language", "uk-UA");
       const order =
@@ -332,14 +341,7 @@ export function Details() {
               : meta.toLowerCase().startsWith("ru")
                 ? ["ru", "uk", "original"]
                 : ["uk", "ru", "original"];
-      const classify = (t: Translation): string => {
-        const text = `${t.name} ${t.kind}`.toLowerCase();
-        if (t.kind === "sub" || text.includes("суб")) return "sub";
-        if (text.includes("україн") || text.includes("украин")) return "uk";
-        if (text.includes("рус") || text.includes("російськ")) return "ru";
-        if (t.kind === "original" || text.includes("ориг") || text.includes("original") || text.includes("eng")) return "original";
-        return "voice";
-      };
+      const classify = (t: Translation): string => voiceLang(t.name, t.kind);
       const scored = list.map((t) => {
         const kind = classify(t);
         const idx = order.indexOf(kind);
@@ -349,9 +351,14 @@ export function Details() {
         return { t, score };
       });
       scored.sort((a, b) => b.score - a.score);
-      return scored[0].t;
+      return scored.map((entry) => entry.t);
     },
     [get],
+  );
+
+  const pickTranslation = useCallback(
+    (list: Translation[]): Translation | null => rankTranslations(list)[0] ?? null,
+    [rankTranslations],
   );
 
   const scoreStatusMatch = useCallback(
@@ -370,6 +377,14 @@ export function Details() {
         // CineBeta match is synthesized from the TMDB id (VidLink SPA
         // player, often no direct stream) — keep it as a last resort.
         cinebeta: -40,
+        // Collaps plays direct multi-dub HLS — top priority alongside
+        // the Ukrainian catalogues. Alloha/Vibix/VeoVeo are iframe
+        // players: keep them as fallbacks, never burn early attempts.
+        collaps: 90,
+        vibix: 5,
+        veoveo: 5,
+        alloha: -10,
+        jacred: 15,
         torrserver: 20,
         // VidSrc embed URLs are synthetic (title/year copied from the query)
         // and usually gated — never let them outrank a real catalogue hit.
@@ -408,7 +423,7 @@ export function Details() {
           const list = await fetchStreams(providerId, tr.url || matchUrl, s, e);
           if (list.length) {
             const best = pickBestStream(list, get("default_quality", "1080p"));
-            out.push({ ...best, voice: tr.name });
+            out.push({ ...best, voice: voiceLabel(tr.name, tr.kind) });
           }
         } catch {
           /* alternate voice is best-effort */
@@ -438,6 +453,7 @@ export function Details() {
     }) => {
       void (async () => {
         const collected: StreamLink[] = [];
+        const qualityPool: StreamLink[] = [];
         if (args.providerId && args.translation && args.allTranslations.length > 1) {
           try {
             const own = await buildAlternates(
@@ -453,23 +469,45 @@ export function Details() {
             /* best-effort */
           }
         }
-        for (const cand of (args.extraCandidates ?? []).slice(0, 3)) {
+        for (const cand of (args.extraCandidates ?? []).slice(0, 6)) {
+          // Stop burning source requests once the player is closed or
+          // switched away — enrichment is purely opportunistic.
+          const live = usePlayerStore.getState().playback;
+          if (
+            !live ||
+            live.media.id !== args.mediaId ||
+            live.stream.url !== args.streamUrl
+          ) {
+            break;
+          }
           try {
             const trs = await api.providerTranslations(cand.providerId, cand.matchUrl);
-            const tr = pickTranslation(trs);
-            if (!tr) continue;
-            const list = await fetchStreams(cand.providerId, tr.url || cand.matchUrl, args.s, args.e);
-            if (list.length) {
-              collected.push({
-                ...pickBestStream(list, get("default_quality", "1080p")),
-                voice: `${cand.providerName} • ${tr.name}`,
-              });
+            // Every dub of this source (up to four) goes into the
+            // player's voice list — not just the top-ranked one.
+            for (const tr of rankTranslations(trs).slice(0, 4)) {
+              try {
+                const list = await fetchStreams(cand.providerId, tr.url || cand.matchUrl, args.s, args.e);
+                if (!list.length) continue;
+                const label = `${cand.providerName} • ${voiceLabel(tr.name, tr.kind)}`;
+                collected.push({
+                  ...pickBestStream(list, get("default_quality", "1080p")),
+                  voice: label,
+                });
+                // Every quality of this foreign dub joins the player's
+                // quality pool too — switching quality may land on a
+                // stream from a different source entirely.
+                for (const stream of list) {
+                  qualityPool.push({ ...stream, voice: label });
+                }
+              } catch {
+                /* cross-source dub is best-effort */
+              }
             }
           } catch {
             /* cross-source dub is best-effort */
           }
         }
-        if (!collected.length) return;
+        if (!collected.length && !qualityPool.length) return;
         const current = usePlayerStore.getState().playback;
         if (
           !current ||
@@ -478,17 +516,30 @@ export function Details() {
         ) {
           return;
         }
-        const merged = [...(current.alternates ?? []), ...collected].filter(
+        const mergedAlternates = [...(current.alternates ?? []), ...collected].filter(
           (stream, index, arr) =>
             stream.url !== current.stream.url &&
             arr.findIndex((item) => item.url === stream.url) === index,
         );
-        if (merged.length) {
-          usePlayerStore.setState({ playback: { ...current, alternates: merged } });
-        }
+        const mergedStreams = [...(current.streams ?? []), ...qualityPool].filter(
+          (stream, index, arr) =>
+            arr.findIndex((item) => item.url === stream.url) === index,
+        );
+        usePlayerStore.setState({
+          playback: {
+            ...current,
+            alternates: mergedAlternates.length
+              ? mergedAlternates
+              : current.alternates,
+            streams:
+              mergedStreams.length > (current.streams?.length ?? 0)
+                ? mergedStreams
+                : current.streams,
+          },
+        });
       })();
     },
-    [buildAlternates, fetchStreams, get, pickTranslation],
+    [buildAlternates, fetchStreams, get, rankTranslations],
   );
 
   const runSearch = useCallback(
@@ -508,6 +559,9 @@ export function Details() {
       setSelectedMatch(null);
       setTranslations([]);
       setSelectedTranslation(null);
+      setUnifiedVoices(null);
+      setUnifiedName(null);
+      unifiedAlternatesRef.current = null;
       const cacheKey = searchCacheKey(seasonArg, episodeArg);
       const hit = searchCache.current.get(cacheKey);
       if (hit && Date.now() - hit.at < 15 * 60_000) {
@@ -521,6 +575,7 @@ export function Details() {
           originalTitle: data.originalTitle,
           year: data.year,
           tmdbId: data.id,
+          imdbId: data.imdbId,
           mediaType: type,
           season: isTv ? seasonArg : undefined,
           episode: isTv ? episodeArg : undefined,
@@ -599,6 +654,8 @@ export function Details() {
 
   const selectMatch = useCallback(
     async (status: ProviderStatus, match: ProviderMatch) => {
+      setUnifiedName(null);
+      unifiedAlternatesRef.current = null;
       setSelectedProvider(status.provider);
       setSelectedMatch(match);
       setTranslations([]);
@@ -630,6 +687,166 @@ export function Details() {
       await loadStreams(selectedProvider, selectedMatch, translation);
     },
     [selectedProvider, selectedMatch, loadStreams],
+  );
+
+  /** Merge every dub of every source into one list (same voice from
+      several providers becomes one entry with all its sources). */
+  const collectUnified = useCallback(async () => {
+    if (!statuses || unifiedLoading) return;
+    setUnifiedLoading(true);
+    try {
+      const jobs = statuses
+        .filter((status) => status.ok && status.matches.length > 0)
+        .map(async (status) => {
+          const best = status.matches
+            .slice()
+            .sort((a, b) => scoreStatusMatch(status, b) - scoreStatusMatch(status, a))[0];
+          const trs = await api
+            .providerTranslations(status.provider, best.url)
+            .catch(() => [] as Translation[]);
+          return { status, best, trs };
+        });
+      const results = await Promise.all(jobs);
+      const map = new Map<string, UnifiedVoice>();
+      const keyOf = (name: string) =>
+        name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+      for (const { status, best, trs } of results) {
+        for (const tr of trs) {
+          const key = keyOf(tr.name);
+          if (!key) continue;
+          const option: UnifiedVoiceOption = {
+            providerId: status.provider,
+            providerName: status.name,
+            matchUrl: best.url,
+            matchTitle: best.title,
+            translation: tr,
+          };
+          const existing = map.get(key);
+          if (existing) {
+            if (
+              !existing.options.some(
+                (item) =>
+                  item.providerId === option.providerId &&
+                  item.translation.url === option.translation.url,
+              )
+            ) {
+              existing.options.push(option);
+            }
+          } else {
+            map.set(key, { key, name: tr.name, kind: tr.kind, options: [option] });
+          }
+        }
+      }
+      const voices = [...map.values()].sort(
+        (a, b) => b.options.length - a.options.length || a.name.localeCompare(b.name, "ru"),
+      );
+      setUnifiedVoices(voices);
+      if (!voices.length) {
+        toast("Озвучки не собраны", "info", "Источники не отдали список озвучек.");
+      }
+    } finally {
+      setUnifiedLoading(false);
+    }
+  }, [statuses, scoreStatusMatch, unifiedLoading]);
+
+  /** Load streams for one merged voice from ALL its sources at once —
+      the step-3 list then holds every quality of every provider. */
+  const selectUnifiedVoice = useCallback(
+    async (voice: UnifiedVoice) => {
+      const seq = ++streamsSeq.current;
+      const s = effectiveSeason;
+      const e = effectiveEpisode;
+      setUnifiedName(voice.key);
+      setStreams([]);
+      setStreamError(null);
+      setStreamsLoading(true);
+      const perOption = await Promise.all(
+        voice.options.map(async (opt) => {
+          try {
+            const list = await fetchStreams(
+              opt.providerId,
+              opt.translation.url || opt.matchUrl,
+              s,
+              e,
+            );
+            return { opt, list };
+          } catch {
+            return { opt, list: [] as StreamLink[] };
+          }
+        }),
+      );
+      if (seq !== streamsSeq.current) return;
+      const seen = new Set<string>();
+      const unique = perOption
+        .flatMap((entry) => entry.list)
+        .filter((stream) => {
+          if (seen.has(stream.url)) return false;
+          seen.add(stream.url);
+          return true;
+        });
+      const first = perOption.find((entry) => entry.list.length) ?? perOption[0];
+      if (first) {
+        setSelectedProvider(first.opt.providerId);
+        setSelectedMatch({
+          id: first.opt.matchUrl,
+          title: first.opt.matchTitle,
+          url: first.opt.matchUrl,
+          year: data?.year ?? null,
+          poster: null,
+          note: null,
+        });
+        setSelectedTranslation(first.opt.translation);
+        try {
+          const trs = await api.providerTranslations(
+            first.opt.providerId,
+            first.opt.matchUrl,
+          );
+          if (seq === streamsSeq.current) setTranslations(trs);
+        } catch {
+          /* step-2 list is best-effort for unified voices */
+        }
+      }
+      if (seq !== streamsSeq.current) return;
+      setStreams(unique);
+      setStreamsLoading(false);
+      if (!unique.length) {
+        setStreamError(
+          "Ни один источник не отдал поток для этой озвучки. Попробуйте другую или откройте источник вручную ниже.",
+        );
+      }
+      // Player voice-switch alternates: best stream of every other
+      // merged voice, collected quietly in the background.
+      void (async () => {
+        const alts: StreamLink[] = [];
+        for (const other of (unifiedVoices ?? [])
+          .filter((item) => item.key !== voice.key)
+          .slice(0, 8)) {
+          for (const opt of other.options.slice(0, 2)) {
+            try {
+              const list = await fetchStreams(
+                opt.providerId,
+                opt.translation.url || opt.matchUrl,
+                s,
+                e,
+              );
+              if (list.length) {
+                alts.push({
+                  ...pickBestStream(list, get("default_quality", "1080p")),
+                  voice: `${opt.providerName} • ${voiceLabel(opt.translation.name, opt.translation.kind)}`,
+                });
+                break;
+              }
+            } catch {
+              /* alternate voice is best-effort */
+            }
+          }
+        }
+        if (seq === streamsSeq.current && alts.length) {
+          unifiedAlternatesRef.current = { key: `${s}:${e}:${voice.key}`, list: alts };
+        }
+      })();
+    },
+    [fetchStreams, effectiveSeason, effectiveEpisode, data?.year, get, unifiedVoices],
   );
 
   const changeSeason = useCallback(
@@ -765,12 +982,20 @@ export function Details() {
 
       // Alternates are enriched in the background AFTER the player opens
       // (see enrichAlternatesInBackground) — awaiting them here was the
-      // multi-second "card thinks, then opens" delay.
-      const alternates = options.alternates;
+      // multi-second "card thinks, then opens" delay. Unified-voice
+      // alternates collected earlier for this exact voice/episode win.
+      const alternates =
+        options.alternates ??
+        (unifiedName &&
+        unifiedAlternatesRef.current?.key === `${s}:${e}:${unifiedName}`
+          ? unifiedAlternatesRef.current.list
+          : undefined);
 
       const currentStream: StreamLink = {
         ...stream,
-        voice: options.voiceLabel ?? translation?.name ?? stream.voice,
+        voice:
+          options.voiceLabel ??
+          (translation ? voiceLabel(translation.name, translation.kind) : stream.voice),
       };
 
       /** Build a full Playback for any episode of this title/source/dub.
@@ -886,6 +1111,7 @@ export function Details() {
       seasonList,
       tmdbId,
       get,
+      unifiedName,
       isTv,
     ],
   );
@@ -955,7 +1181,7 @@ export function Details() {
               arr.findIndex((item) => item.status.provider === cand.status.provider) ===
               index,
           )
-          .slice(0, 3)
+          .slice(0, 6)
           .map((cand) => ({
             providerId: cand.status.provider,
             matchUrl: cand.match.url,
@@ -964,7 +1190,7 @@ export function Details() {
         await playStream(pickBestStream(fetched, get("default_quality", "1080p")), fetched, {
           season: s,
           episode: e,
-          voiceLabel: tr.name,
+          voiceLabel: voiceLabel(tr.name, tr.kind),
           providerId: best.status.provider,
           translation: tr,
           matchUrl: best.match.url,
@@ -1676,6 +1902,11 @@ export function Details() {
               translationsLoading={translationsLoading}
               selectedTranslation={selectedTranslation}
               onSelectTranslation={(translation) => void selectTranslation(translation)}
+              unifiedVoices={unifiedVoices}
+              unifiedLoading={unifiedLoading}
+              unifiedName={unifiedName}
+              onCollectUnified={() => void collectUnified()}
+              onSelectUnifiedVoice={(voice) => void selectUnifiedVoice(voice)}
               streams={streams}
               streamsLoading={streamsLoading}
               preferredQuality={get("default_quality", "1080p")}
@@ -2020,7 +2251,7 @@ function StartSplash({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.3 }}
-      className="fixed inset-0 z-[260] flex flex-col items-center justify-center overflow-hidden bg-ink-950"
+      className="fixed inset-0 z-[320] flex flex-col items-center justify-center overflow-hidden bg-ink-950"
     >
       {backdrop && (
         <img

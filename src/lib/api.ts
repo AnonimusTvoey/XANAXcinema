@@ -83,6 +83,7 @@ export const api = {
     originalTitle?: string;
     year?: string | null;
     tmdbId?: number;
+    imdbId?: string | null;
     mediaType: string;
     season?: number;
     episode?: number;

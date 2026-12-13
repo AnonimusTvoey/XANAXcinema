@@ -66,6 +66,10 @@ let didAutoFocusWindow = false;
     a dead source is not retried in a loop on every episode change). */
 let fallbackTriedKey = "";
 
+/** Last URL that actually reached ready state — the preferred fallback
+    target (e.g. back to the working dub after a dead-token switch). */
+let lastWorkingStreamUrl = "";
+
 /** Window bounds to restore after PiP. Module-level so it survives the
     PlayerSession remount that happens on episode change. */
 let pipRestore: {
@@ -286,6 +290,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   /** Main window focus mirror: cursor-wake pokes to the dock are gated on
       it, so mouse movement over OTHER apps never summons the controls. */
   const mainFocusedRef = useRef(true);
+  /** Dock-window focus mirror: clicking dock controls moves focus to the
+      overlay window, which must count as "with the player" for wake
+      pokes — gating on main alone deadlocked (dock hidden, poke gated
+      off, controls never returned while the movie kept playing). */
+  const overlayFocusedRef = useRef(false);
   const controlsVisibleRef = useRef(true);
   const dockRef = useRef<HTMLDivElement>(null);
   const hoverRef = useRef(true);
@@ -362,7 +371,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     // already moving, a transition-only poke would never re-fire and
     // the controls would stay gone until a taskbar click (focus gain).
     const now = Date.now();
-    if (mainFocusedRef.current && now - lastPokeEmit.current > 300) {
+    if (
+      (mainFocusedRef.current || overlayFocusedRef.current) &&
+      now - lastPokeEmit.current > 300
+    ) {
       lastPokeEmit.current = now;
       void emitTo("player-overlay", "dock://poke", {}).catch(() => undefined);
     }
@@ -660,6 +672,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     let cancelled = false;
 
     const boot = async () => {
+      // Iframe-only sources (Alloha/Vibix/VeoVeo/Kodik fallback) play
+      // in the embedded web player — mpv never boots for them.
+      if (playback.stream.kind === "iframe") {
+        setEngine("web");
+        return;
+      }
       if (!isTauri()) {
         setEngineNote("Браузерный предпросмотр • MKV/HDR требуют приложения");
         setEngine("web");
@@ -1157,6 +1175,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
             mainFocusedRef.current = focused;
           }),
         );
+        unlisteners.push(
+          await overlay.onFocusChanged(({ payload: focused }) => {
+            overlayFocusedRef.current = focused;
+          }),
+        );
       } catch {
         /* overlay window may not exist yet */
       }
@@ -1177,6 +1200,13 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   /* --------------------------------------------------------------- web play */
   useEffect(() => {
     if (engine !== "web") return;
+    if (playback.stream.kind === "iframe") {
+      // Embedded third-party player: no <video> element, no HLS.js,
+      // no progress reporting possible — mark ready and let its own
+      // controls drive playback.
+      update({ ready: true, buffering: false, paused: false });
+      return;
+    }
     const video = videoRef.current;
     if (!video) return;
 
@@ -1667,10 +1697,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       const all = [playback.stream, ...(playback.alternates || [])];
       const next = all.find((stream) => stream.url === url);
       if (!next || next.url === playback.stream.url) return;
+      // Keep the merged quality pool when the target stream is part of
+      // it (cross-source enrichment) — quality switching must survive
+      // dub switching; only synthesize a list for truly new streams.
+      const known = playback.streams?.some((stream) => stream.url === next.url);
       usePlayerStore.getState().replace({
         ...playback,
         stream: next,
-        streams: [next],
+        streams: known ? playback.streams : [next, ...(playback.streams ?? [])],
         startedAt: controlRef.current.time,
       });
     },
@@ -1685,10 +1719,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     const active = playbackRef.current;
     const key = `${active.media.id}:${active.season ?? 0}:${active.episode ?? 0}:${active.stream.url}`;
     if (fallbackTriedKey === key) return;
-    const candidates = [
+    const pool = [
       ...(active.alternates ?? []),
       ...(active.streams ?? []),
     ].filter((stream) => stream.url !== active.stream.url);
+    const lastGood = pool.find((stream) => stream.url === lastWorkingStreamUrl);
+    const candidates = lastGood
+      ? [lastGood, ...pool.filter((stream) => stream.url !== lastGood.url)]
+      : pool;
     const nextStream = candidates[0];
     if (!nextStream) return;
     fallbackTriedKey = key;
@@ -1705,10 +1743,19 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   }, [webError, tryStreamFallback]);
 
   useEffect(() => {
-    if (!control.buffering || control.ready || engine === "probing") return;
-    const timer = window.setTimeout(() => tryStreamFallback(), 6000);
+    if (control.ready && control.duration > 0) {
+      lastWorkingStreamUrl = playback.stream.url;
+    }
+  }, [control.ready, control.duration, playback.stream.url]);
+
+  // A stream that never becomes ready (dead token, 403, hangs in mpv
+  // with buffering=false) must still fall back: arm on !ready alone,
+  // re-armed per stream URL so each candidate gets its own window.
+  useEffect(() => {
+    if (control.ready || engine === "probing") return;
+    const timer = window.setTimeout(() => tryStreamFallback(), 8000);
     return () => window.clearTimeout(timer);
-  }, [control.buffering, control.ready, engine, tryStreamFallback]);
+  }, [control.ready, engine, playback.stream.url, tryStreamFallback]);
 
   /* Prefetch the next episode during the last 3 minutes so autoplay /
      manual advance is instant instead of a fresh source search. */
@@ -2324,7 +2371,31 @@ export function PlayerSession({ playback }: { playback: Playback }) {
 
       <div className="relative min-h-0 flex-1">
         <div ref={hostRef} className="absolute inset-0 overflow-hidden bg-black">
-          {engine === "web" && (
+          {engine === "web" && playback.stream.kind === "iframe" && (
+            <>
+              <iframe
+                key={playback.stream.url}
+                src={playback.stream.url}
+                title={playback.stream.label || playback.media.title}
+                className="absolute inset-0 h-full w-full border-0 bg-black"
+                allowFullScreen
+                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              />
+              <button
+                type="button"
+                onClick={close}
+                title="Закрыть плеер (Esc)"
+                className="absolute right-3 top-3 z-20 grid h-8 w-8 place-items-center rounded-xl border border-white/[0.14] bg-ink-950/70 text-white/70 backdrop-blur transition hover:bg-white/[0.12] hover:text-white"
+              >
+                <ChevronLeft size={17} />
+              </button>
+              <div className="pointer-events-none absolute bottom-3 left-3 z-20 rounded-full bg-ink-950/70 px-3 py-1 text-[10px] text-white/60 backdrop-blur">
+                Веб-плеер источника • звук и субтитры — внутри
+              </div>
+            </>
+          )}
+
+          {engine === "web" && playback.stream.kind !== "iframe" && (
             <video
               ref={videoRef}
               className="h-full w-full object-contain"
@@ -2362,21 +2433,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
             />
           )}
 
-          {engine === "web" && !webError && control.buffering && control.ready && !ended && (
-            <div className="pointer-events-none absolute inset-0 grid place-items-center">
-              <div className="glass-strong flex items-center gap-2.5 rounded-full px-4 py-2">
-                <Spinner size={15} />
-                <span className="text-[11px] text-white/60">Буферизация</span>
-              </div>
-            </div>
-          )}
+          {/* No center buffering pill (by design): the play button in
+              the controls shows the spinner while buffering. */}
 
           {engine === "web" &&
             !webError &&
             !ended &&
             control.paused &&
-            control.ready &&
-            !control.buffering && (
+            control.ready && (
               <button
                 type="button"
                 onClick={toggle}

@@ -102,9 +102,18 @@ pub async fn torrserver_start(state: State<'_, AppState>) -> CmdResult<String> {
         .trim_end_matches('/')
         .to_string();
     let hint = state.setting_or("torrserver_path", "");
-    torrserv::ensure_server(&state.http_client(), &base, Some(&hint))
-        .await
-        .map_err(err)?;
+    let auto_download = state
+        .provider_ctx()
+        .bool_setting("torrserver_auto_download", true);
+    torrserv::ensure_server(
+        &state.http_client(),
+        &base,
+        Some(&hint),
+        Some(&state.paths.cache),
+        auto_download,
+    )
+    .await
+    .map_err(err)?;
     Ok("TorrServer запущен".to_string())
 }
 
@@ -380,9 +389,18 @@ pub async fn torr_add(
         return Err("Ожидается magnet-ссылка или HTTP-ссылка на торрент".into());
     }
     let hint = state.setting_or("torrserver_path", "");
-    torrserv::ensure_server(&state.http_client(), &base, Some(&hint))
-        .await
-        .map_err(err)?;
+    let auto_download = state
+        .provider_ctx()
+        .bool_setting("torrserver_auto_download", true);
+    torrserv::ensure_server(
+        &state.http_client(),
+        &base,
+        Some(&hint),
+        Some(&state.paths.cache),
+        auto_download,
+    )
+    .await
+    .map_err(err)?;
     let value = torrserv::add(&state.http_client(), &base, &link)
         .await
         .map_err(err)?;

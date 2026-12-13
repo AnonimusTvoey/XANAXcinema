@@ -209,6 +209,120 @@ pub async fn search_site(client: &reqwest::Client, site: &str, query: &str) -> R
     Ok(hits)
 }
 
+/// Shared TorrServer playback for torrent-index providers
+/// (TorrentSearch, JacRed): add the magnet, poll until file metadata
+/// arrives, then expose every video file as its own stream — files
+/// matching the requested episode first (season packs name them
+/// S01E05-style), largest first otherwise.
+pub(crate) async fn stream_torrent_hash(
+    ctx: &ProviderCtx,
+    hash: &str,
+    magnet: &str,
+    provider_id: &str,
+    voice: &str,
+    season: Option<u32>,
+    episode: Option<u32>,
+) -> Result<Vec<StreamLink>> {
+    let base = torrserv::base_url(ctx);
+    let hint = ctx.setting("torrserver_path", "");
+    torrserv::ensure_server(
+        &ctx.http,
+        &base,
+        Some(&hint),
+        Some(&ctx.cache_dir),
+        ctx.bool_setting("torrserver_auto_download", true),
+    )
+    .await?;
+    torrserv::add(&ctx.http, &base, magnet).await?;
+
+    let video_exts = ["mkv", "mp4", "avi", "webm", "mov", "m2ts", "wmv", "ts"];
+    let mut videos: Vec<torrserv::TorrentFile> = Vec::new();
+    for _ in 0..12 {
+        if let Ok(torrents) = torrserv::list(&ctx.http, &base).await {
+            if let Some(torrent) = torrents
+                .iter()
+                .find(|t| t.hash.eq_ignore_ascii_case(hash))
+            {
+                videos = torrent
+                    .files
+                    .iter()
+                    .filter(|file| {
+                        file.path
+                            .rsplit('.')
+                            .next()
+                            .map(|ext| video_exts.contains(&ext.to_ascii_lowercase().as_str()))
+                            .unwrap_or(false)
+                    })
+                    .cloned()
+                    .collect();
+                if !videos.is_empty() {
+                    break;
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(900)).await;
+    }
+
+    let matches_episode = |file: &torrserv::TorrentFile| match (season, episode) {
+        (Some(s), Some(e)) => torrserv::episode_file_matches(&file.path, s, e),
+        _ => false,
+    };
+    videos.sort_by(|a, b| {
+        matches_episode(b)
+            .cmp(&matches_episode(a))
+            .then_with(|| b.length.cmp(&a.length))
+    });
+    // Season pack: when episode-named files exist, other episodes are
+    // wrong content — keep only the requested episode's files.
+    if season.is_some() && episode.is_some() && videos.iter().any(&matches_episode) {
+        videos.retain(&matches_episode);
+    }
+
+    if videos.is_empty() {
+        let stream_url = format!("{base}/stream/{hash}?play");
+        let mut link = make_stream(
+            ctx,
+            &stream_url,
+            provider_id,
+            voice,
+            &stream_url,
+            Vec::new(),
+        );
+        link.kind = "file".to_string();
+        link.label = Some(format!("Торрент {hash}"));
+        return Ok(vec![link]);
+    }
+
+    Ok(videos
+        .into_iter()
+        .take(8)
+        .map(|file| {
+            let encoded = file
+                .path
+                .split('/')
+                .map(urlencoding::encode)
+                .collect::<Vec<_>>()
+                .join("/");
+            let stream_url = format!(
+                "{base}/stream/{encoded}?link={hash}&index={}&play",
+                file.id
+            );
+            let mut link = make_stream(
+                ctx,
+                &stream_url,
+                provider_id,
+                voice,
+                &stream_url,
+                Vec::new(),
+            );
+            link.kind = "file".to_string();
+            link.quality = file.quality.clone();
+            link.label = Some(format!("Торрент • {}", file.path));
+            link
+        })
+        .collect())
+}
+
 #[async_trait]
 impl VideoProvider for TorrentSearchProvider {
     fn id(&self) -> &'static str {
@@ -319,8 +433,8 @@ impl VideoProvider for TorrentSearchProvider {
         &self,
         ctx: &ProviderCtx,
         url: &str,
-        _season: Option<u32>,
-        _episode: Option<u32>,
+        season: Option<u32>,
+        episode: Option<u32>,
     ) -> Result<Vec<StreamLink>> {
         let hash = url
             .trim_start_matches("torrent://")
@@ -331,75 +445,8 @@ impl VideoProvider for TorrentSearchProvider {
         if hash.is_empty() {
             return Err(anyhow!("Некорректный torrent hash"));
         }
-        // Playback goes through the local TorrServer (the built-in
-        // engine module is not wired into the app): add the magnet,
-        // poll until file metadata arrives, stream the largest video.
-        let base = torrserv::base_url(ctx);
         let magnet = format!("magnet:?xt=urn:btih:{hash}");
-        let hint = ctx.setting("torrserver_path", "");
-        torrserv::ensure_server(&ctx.http, &base, Some(&hint)).await?;
-        torrserv::add(&ctx.http, &base, &magnet).await?;
-
-        let video_exts = ["mkv", "mp4", "avi", "webm", "mov", "m2ts", "wmv", "ts"];
-        let mut chosen: Option<torrserv::TorrentFile> = None;
-        for _ in 0..12 {
-            if let Ok(torrents) = torrserv::list(&ctx.http, &base).await {
-                if let Some(torrent) =
-                    torrents.iter().find(|t| t.hash.eq_ignore_ascii_case(&hash))
-                {
-                    let mut videos: Vec<&torrserv::TorrentFile> = torrent
-                        .files
-                        .iter()
-                        .filter(|file| {
-                            file.path
-                                .rsplit('.')
-                                .next()
-                                .map(|ext| video_exts.contains(&ext.to_ascii_lowercase().as_str()))
-                                .unwrap_or(false)
-                        })
-                        .collect();
-                    videos.sort_by_key(|file| std::cmp::Reverse(file.length));
-                    if let Some(file) = videos.first() {
-                        chosen = Some((*file).clone());
-                        break;
-                    }
-                }
-            }
-            tokio::time::sleep(Duration::from_millis(900)).await;
-        }
-
-        let stream_url = match &chosen {
-            Some(file) => {
-                let encoded = file
-                    .path
-                    .split('/')
-                    .map(urlencoding::encode)
-                    .collect::<Vec<_>>()
-                    .join("/");
-                format!(
-                    "{base}/stream/{encoded}?link={hash}&index={}&play",
-                    file.id
-                )
-            }
-            None => format!("{base}/stream/{hash}?play"),
-        };
-        let mut link = make_stream(
-            ctx,
-            &stream_url,
-            "torrentsearch",
-            "Original",
-            &stream_url,
-            Vec::new(),
-        );
-        link.kind = "file".to_string();
-        link.quality = chosen
-            .as_ref()
-            .map(|file| file.quality.clone())
-            .unwrap_or_else(|| "Auto".to_string());
-        link.label = Some(match &chosen {
-            Some(file) => format!("Торрент • {}", file.path),
-            None => format!("Торрент {hash}"),
-        });
-        Ok(vec![link])
+        stream_torrent_hash(ctx, &hash, &magnet, "torrentsearch", "Original", season, episode)
+            .await
     }
 }

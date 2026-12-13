@@ -135,6 +135,23 @@ export interface Translation {
   url: string;
 }
 
+/** One dub merged across every source that carries it. */
+export interface UnifiedVoiceOption {
+  providerId: string;
+  providerName: string;
+  matchUrl: string;
+  matchTitle: string;
+  translation: Translation;
+}
+
+export interface UnifiedVoice {
+  /** Normalized voice key (lowercase, punctuation stripped). */
+  key: string;
+  name: string;
+  kind: string;
+  options: UnifiedVoiceOption[];
+}
+
 export interface StreamHeader {
   name: string;
   value: string;

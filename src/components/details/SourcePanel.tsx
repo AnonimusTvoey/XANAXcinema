@@ -3,8 +3,9 @@ import type {
   ProviderStatus,
   StreamLink,
   Translation,
+  UnifiedVoice,
 } from "../../lib/types";
-import { cn, qualityRank } from "../../lib/utils";
+import { cn, qualityRank, voiceLabel } from "../../lib/utils";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 import { Skeleton } from "../ui/Skeleton";
@@ -41,6 +42,12 @@ interface SourcePanelProps {
   translationsLoading: boolean;
   selectedTranslation: Translation | null;
   onSelectTranslation: (translation: Translation) => void;
+  /** Merged all-source dub list (null until collected). */
+  unifiedVoices?: UnifiedVoice[] | null;
+  unifiedLoading?: boolean;
+  unifiedName?: string | null;
+  onCollectUnified?: () => void;
+  onSelectUnifiedVoice?: (voice: UnifiedVoice) => void;
   streams: StreamLink[];
   streamsLoading: boolean;
   preferredQuality: string;
@@ -73,6 +80,11 @@ export function SourcePanel({
   translationsLoading,
   selectedTranslation,
   onSelectTranslation,
+  unifiedVoices = null,
+  unifiedLoading = false,
+  unifiedName = null,
+  onCollectUnified,
+  onSelectUnifiedVoice,
   streams,
   streamsLoading,
   preferredQuality,
@@ -149,8 +161,8 @@ export function SourcePanel({
             Соберём доступные озвучки и качества
           </p>
           <p className="mx-auto mt-1 max-w-md text-[11.5px] leading-relaxed text-white/35">
-            Поиск идёт по UAKino, Eneyida, Kodik, VidSrc и TorrServer. Выберите источник,
-            затем озвучку и запустите поток.
+            Поиск идёт сразу по всем подключённым источникам. Выберите источник,
+            затем озвучку — или соберите все озвучки одним списком ниже.
           </p>
           <Button className="mt-4" size="sm" variant="primary" onClick={onSearch}>
             <Search size={12} />
@@ -310,6 +322,70 @@ export function SourcePanel({
         </div>
       )}
 
+      {statuses && totalMatches > 0 && onCollectUnified && (
+        <div className="relative mt-5 rounded-2xl border border-mint-300/[0.14] bg-mint-300/[0.03] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[9px] font-semibold uppercase tracking-[0.18em] text-mint-300/70">
+                Все озвучки • один список
+              </p>
+              <p className="mt-1 text-[12px] font-medium text-white/85">
+                Озвучки со всех источников вместе
+              </p>
+              <p className="mt-0.5 text-[10.5px] leading-relaxed text-white/38">
+                Одна и та же озвучка с разных источников объединяется в одну карточку:
+                потоки подгрузятся со всех сразу, лучшее качество — первым.
+              </p>
+            </div>
+            {unifiedLoading && <Spinner size={15} />}
+            <Button
+              size="sm"
+              variant="soft"
+              onClick={onCollectUnified}
+              disabled={unifiedLoading}
+            >
+              <Sparkles size={12} className={cn(unifiedLoading && "animate-spin")} />
+              {unifiedVoices ? "Пересобрать" : "Собрать все озвучки"}
+            </Button>
+          </div>
+
+          {unifiedVoices && unifiedVoices.length === 0 && (
+            <p className="mt-3 text-[11px] text-white/30">
+              Источники не отдали списки озвучек — выберите озвучку вручную ниже.
+            </p>
+          )}
+
+          {unifiedVoices && unifiedVoices.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {unifiedVoices.map((voice) => {
+                const isSelected = unifiedName === voice.key;
+                const providers = [...new Set(voice.options.map((o) => o.providerName))];
+                return (
+                  <button
+                    key={voice.key}
+                    type="button"
+                    onClick={() => onSelectUnifiedVoice?.(voice)}
+                    className={cn(
+                      "flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-[11px] transition-colors",
+                      isSelected
+                        ? "border-mint-300/35 bg-mint-300/10 text-mint-100"
+                        : "border-white/[0.07] bg-white/[0.035] text-white/60 hover:border-white/[0.14] hover:text-white",
+                    )}
+                  >
+                    <Volume2 size={12} className="shrink-0" />
+                    <span className="max-w-[210px] truncate font-medium">{voiceLabel(voice.name, voice.kind)}</span>
+                    <span className="text-[8.5px] uppercase tracking-wider text-white/35">
+                      {providers.slice(0, 3).join(" • ")}
+                      {providers.length > 3 ? ` +${providers.length - 3}` : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {selectedMatch && (
         <div className="relative mt-5 rounded-2xl border border-white/[0.065] bg-white/[0.02] p-4">
           <div className="flex items-center justify-between gap-3">
@@ -350,7 +426,7 @@ export function SourcePanel({
                   )}
                 >
                   <Icon size={12} className="shrink-0" />
-                  <span className="max-w-[190px] truncate">{translation.name}</span>
+                  <span className="max-w-[230px] truncate">{voiceLabel(translation.name, translation.kind)}</span>
                   <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[8.5px] uppercase tracking-wider text-white/35">
                     {kindLabel[translation.kind] ?? translation.kind}
                   </span>
@@ -425,7 +501,7 @@ export function SourcePanel({
                         )}
                       </div>
                       <p className="truncate text-[9.5px] text-white/30">
-                        {[stream.provider, stream.kind, stream.label]
+                        {[stream.provider, stream.kind === "iframe" ? "веб-плеер" : stream.kind, stream.label]
                           .filter(Boolean)
                           .join(" • ")}
                       </p>

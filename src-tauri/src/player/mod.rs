@@ -14,9 +14,9 @@ use windows_sys::Win32::Foundation::{GetLastError, HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetClientRect, IsWindowVisible, SetWindowPos, ShowWindow,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WS_CHILD, WS_CLIPSIBLINGS,
-    WS_CLIPCHILDREN, WS_VISIBLE,
+    CreateWindowExW, DestroyWindow, GetClientRect, GetForegroundWindow, IsIconic,
+    IsWindowVisible, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WS_CHILD, WS_CLIPSIBLINGS, WS_CLIPCHILDREN, WS_VISIBLE,
 };
 
 use crate::state::setting_of;
@@ -541,6 +541,9 @@ pub fn sync_overlay_to_client(app: &AppHandle) {
             Ok(parent) => parent,
             Err(_) => return,
         };
+        if IsIconic(parent) != 0 {
+            return; // minimized: client rect is the taskbar icon's, not the screen's
+        }
         let mut rect = RECT {
             left: 0,
             top: 0,
@@ -572,12 +575,41 @@ pub fn sync_overlay_to_client(app: &AppHandle) {
 }
 
 /// Show the dock window if a player session created one (tray restore,
-/// focus regain), then glue it over the client area.
+/// focus regain), then glue it over the client area. Done as one
+/// main-thread step (ShowWindow + SetWindowPos) so the sync that follows
+/// a Tauri `show()` dispatch can never race ahead of the show itself and
+/// bail out on the still-hidden window, leaving stale bounds behind.
 pub fn show_overlay_if_exists(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("player-overlay") {
-        let _ = window.show();
-    }
-    sync_overlay_to_client(app);
+    let app2 = app.clone();
+    let _ = on_main(app, move || {
+        if let Some(hwnd) = overlay_hwnd(&app2) {
+            unsafe {
+                ShowWindow(hwnd, SW_SHOW);
+            }
+        }
+        sync_overlay_to_client(&app2);
+        Ok(())
+    });
+}
+
+/// Hide the dock only when a DIFFERENT application owns the foreground.
+/// Clicking the dock itself moves focus away from the main window — the
+/// previous `is_focused()` check misread that (focusable(false) overlay
+/// reports unfocused) and hid the controls mid-interaction, after which
+/// nothing brought them back while the movie kept playing.
+pub fn hide_overlay_unless_foreground(app: &AppHandle) {
+    let app2 = app.clone();
+    let _ = on_main(app, move || {
+        unsafe {
+            let foreground = GetForegroundWindow();
+            let main = hwnd_of_main(&app2).ok();
+            let overlay = overlay_hwnd(&app2);
+            if Some(foreground) != main && Some(foreground) != overlay {
+                hide_overlay(&app2);
+            }
+        }
+        Ok(())
+    });
 }
 
 /// Hide the dock window without destroying it (tray hide, minimize,
@@ -590,16 +622,6 @@ pub fn hide_overlay(app: &AppHandle) {
     }
 }
 
-/// `hide_overlay` callable from any thread: hops to the main thread when
-/// needed (used by the delayed focus-loss check in `main.rs`).
-pub fn hide_overlay_via_main(app: &AppHandle) {
-    let app2 = app.clone();
-    let _ = on_main(app, move || {
-        hide_overlay(&app2);
-        Ok(())
-    });
-}
-
 /// Transparent always-on-top window hosting the player dock above the
 /// native mpv surface (the webview itself sits below the mpv child HWND,
 /// so an in-page overlay over the video would be invisible). It is glued
@@ -607,13 +629,8 @@ pub fn hide_overlay_via_main(app: &AppHandle) {
 /// move/resize (see `sync_overlay_to_client`), so it cannot lag behind
 /// during drags — unlike the old JS IPC sync.
 fn ensure_overlay_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("player-overlay") {
-        let _ = window.show();
-        let app2 = app.clone();
-        let _ = on_main(app, move || {
-            sync_overlay_to_client(&app2);
-            Ok(())
-        });
+    if app.get_webview_window("player-overlay").is_some() {
+        show_overlay_if_exists(app);
         return;
     }
     // NOTE: build() must be called from a non-main thread (player_init is
@@ -815,6 +832,41 @@ impl MpvState {
             }
         });
 
+        // Dock watchdog: the focus-event hide only fires when the main
+        // window HAD focus. If the user switches apps while main never
+        // had focus (dock creation, tray restore), no event comes and
+        // the always-on-top dock would float over the other app. Poll
+        // the foreground every 400ms while this instance lives and hide
+        // the dock whenever neither main nor dock owns the foreground
+        // (or main is minimized/hidden). Show paths (focus regain,
+        // wake poke) re-show it.
+        let alive_watch = alive.clone();
+        let app_watch = app.clone();
+        thread::spawn(move || {
+            while alive_watch.load(Ordering::Relaxed) {
+                thread::sleep(Duration::from_millis(400));
+                let Some(overlay) = overlay_hwnd(&app_watch) else {
+                    continue;
+                };
+                unsafe {
+                    if IsWindowVisible(overlay) == 0 {
+                        continue;
+                    }
+                    let main = hwnd_of_main(&app_watch).ok();
+                    let main_hidden = match main {
+                        Some(h) => IsWindowVisible(h) == 0 || IsIconic(h) != 0,
+                        None => true,
+                    };
+                    let foreground = GetForegroundWindow();
+                    if main_hidden
+                        || (Some(foreground) != main && Some(foreground) != Some(overlay))
+                    {
+                        ShowWindow(overlay, SW_HIDE);
+                    }
+                }
+            }
+        });
+
         *self
             .inner
             .lock()
@@ -883,15 +935,23 @@ impl MpvState {
             }
             command(&instance.fns, instance.handle, &args)?;
             for subtitle in &request.subtitles {
-                let _ = command(
-                    &instance.fns,
-                    instance.handle,
-                    &[
-                        "sub-add".to_string(),
-                        subtitle.url.clone(),
-                        "auto".to_string(),
-                    ],
-                );
+                // Pass our label as the track title: external VTT/SRT
+                // files carry no metadata, so without it the player
+                // menu shows meaningless «Дорожка N» entries.
+                let mut args = vec![
+                    "sub-add".to_string(),
+                    subtitle.url.clone(),
+                    "auto".to_string(),
+                ];
+                if let Some(label) = subtitle
+                    .label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|label| !label.is_empty())
+                {
+                    args.push(label.to_string());
+                }
+                let _ = command(&instance.fns, instance.handle, &args);
             }
             Ok(())
         })

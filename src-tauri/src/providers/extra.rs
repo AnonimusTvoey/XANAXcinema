@@ -530,6 +530,7 @@ impl VideoProvider for HdRezka {
                     original_title: query.original_title.clone(),
                     year: query.year.clone(),
                     tmdb_id: query.tmdb_id,
+                    imdb_id: query.imdb_id.clone(),
                     media_type: query.media_type.clone(),
                     season: query.season,
                     episode: query.episode,

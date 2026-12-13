@@ -109,21 +109,14 @@ fn main() {
                     // Focused(false) and the delayed check hides the dock;
                     // restoring fires Focused(true) which shows it again.)
                     WindowEvent::Focused(false) => {
+                        // Delayed foreground check: clicking the dock moves
+                        // focus off main but the dock IS the foreground —
+                        // only hide when another app took over (alt-tab,
+                        // minimize, fullscreen elsewhere).
                         let app = window.app_handle().clone();
                         std::thread::spawn(move || {
                             std::thread::sleep(std::time::Duration::from_millis(150));
-                            let main_focused = app
-                                .get_webview_window("main")
-                                .map(|w| w.is_focused().unwrap_or(false))
-                                .unwrap_or(false);
-                            let overlay_focused = app
-                                .get_webview_window("player-overlay")
-                                .map(|w| w.is_focused().unwrap_or(false))
-                                .unwrap_or(false);
-                            if !main_focused && !overlay_focused {
-                                let app2 = app.clone();
-                                player::hide_overlay_via_main(&app2);
-                            }
+                            player::hide_overlay_unless_foreground(&app);
                         });
                     }
                     WindowEvent::Focused(true) => {
