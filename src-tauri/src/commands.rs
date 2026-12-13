@@ -718,7 +718,24 @@ pub struct SkipRequest {
     pub title: String,
     pub original_title: Option<String>,
     pub episode: u32,
+    #[serde(default)]
+    pub season: Option<u32>,
     pub duration: Option<f64>,
+}
+
+fn roman(n: u32) -> &'static str {
+    match n {
+        2 => "II",
+        3 => "III",
+        4 => "IV",
+        5 => "V",
+        6 => "VI",
+        7 => "VII",
+        8 => "VIII",
+        9 => "IX",
+        10 => "X",
+        _ => "",
+    }
 }
 
 async fn anilist_mal_id(client: &reqwest::Client, title: &str) -> Option<i64> {
@@ -743,13 +760,38 @@ async fn anilist_mal_id(client: &reqwest::Client, title: &str) -> Option<i64> {
 pub async fn skip_times(state: State<'_, AppState>, payload: SkipRequest) -> CmdResult<Vec<SkipInterval>> {
     let client = state.http_client();
     // Original (romaji/English) titles match AniList far more reliably
-    // than localized dub titles — try them first.
-    let mut mal_id = None;
-    if let Some(original) = payload.original_title.as_deref().filter(|t| !t.trim().is_empty()) {
-        mal_id = anilist_mal_id(&client, original.trim()).await;
+    // than localized dub titles — try them first. For later seasons
+    // their AniList/MAL entries are usually separate titles ("… Season
+    // 2", "… II") with per-season episode numbering, so search those
+    // variants before falling back to the base title.
+    let season = payload.season.unwrap_or(1);
+    let mut bases: Vec<String> = Vec::new();
+    for candidate in [
+        payload.original_title.as_deref().unwrap_or("").trim(),
+        payload.title.trim(),
+    ] {
+        if !candidate.is_empty() && !bases.iter().any(|b| b == candidate) {
+            bases.push(candidate.to_string());
+        }
     }
-    if mal_id.is_none() {
-        mal_id = anilist_mal_id(&client, payload.title.trim()).await;
+    let mut variants: Vec<String> = Vec::new();
+    if season > 1 {
+        for base in &bases {
+            variants.push(format!("{base} Season {season}"));
+            let r = roman(season);
+            if !r.is_empty() {
+                variants.push(format!("{base} {r}"));
+            }
+            variants.push(format!("{base} {season}"));
+        }
+    }
+    variants.extend(bases);
+    let mut mal_id = None;
+    for variant in &variants {
+        mal_id = anilist_mal_id(&client, variant).await;
+        if mal_id.is_some() {
+            break;
+        }
     }
     let Some(mal_id) = mal_id else {
         return Ok(Vec::new());

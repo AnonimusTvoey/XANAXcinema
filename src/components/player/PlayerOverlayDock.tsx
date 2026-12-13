@@ -380,6 +380,10 @@ export function PlayerOverlayDock() {
 
   if (!dock) return <div className="h-full w-full bg-transparent" />;
 
+  // Ended banner lives inside the controls card. The SKIP pill does
+  // NOT: it floats over the video independently (below), so it stays
+  // visible/clickable even when the chrome auto-hides during the intro
+  // — burying it in the card made it vanish exactly when needed.
   const banner =
     dock.bannerKind === "ended" ? (
       <EndedBanner
@@ -391,17 +395,6 @@ export function PlayerOverlayDock() {
         onRepeat={() => act({ type: "repeat" })}
         onClose={() => act({ type: "close" })}
       />
-    ) : dock.bannerKind === "skip" ? (
-      <div className="flex justify-end pb-1">
-        <button
-          type="button"
-          onClick={() => act({ type: "skip" })}
-          className="flex items-center gap-2 rounded-full border border-white/25 bg-white/[0.12] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_16px_40px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl backdrop-saturate-150 transition hover:bg-white/[0.20] active:scale-[0.97]"
-        >
-          <SkipForward size={15} />
-          Пропустить {(dock.bannerLabel || "интро").toLowerCase()}
-        </button>
-      </div>
     ) : undefined;
 
   const backgroundClick = (event: React.MouseEvent) =>
@@ -505,6 +498,28 @@ export function PlayerOverlayDock() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Floating skip pill — independent of chrome auto-hide, Netflix
+          style: appears only inside a real intro/outro interval. */}
+      <AnimatePresence>
+        {dock.bannerKind === "skip" && (
+          <motion.button
+            key="dock-skip"
+            type="button"
+            data-no-toggle
+            initial={{ opacity: 0, x: 18 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 12 }}
+            transition={{ type: "spring", stiffness: 320, damping: 28 }}
+            onClick={() => act({ type: "skip" })}
+            className="absolute bottom-[136px] right-5 z-30 flex items-center gap-2 rounded-full border border-white/25 bg-white/[0.12] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_16px_40px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl backdrop-saturate-150 transition hover:bg-white/[0.20] active:scale-[0.97]"
+          >
+            <SkipForward size={15} />
+            Пропустить {(dock.bannerLabel || "интро").toLowerCase()}
+          </motion.button>
+        )}
+      </AnimatePresence>
+
       <div
         className={cn(
           "transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",

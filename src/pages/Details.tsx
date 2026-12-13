@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -423,18 +424,23 @@ export function Details() {
     ): Promise<StreamLink[] | undefined> => {
       const others = all.filter((t) => t.url !== current.url).slice(0, 3);
       if (!others.length) return undefined;
-      const out: StreamLink[] = [];
-      for (const tr of others) {
-        try {
-          const list = await fetchStreams(providerId, tr.url || matchUrl, s, e);
-          if (list.length) {
-            const best = pickBestStream(list, get("default_quality", "1080p"));
-            out.push({ ...best, voice: voiceLabel(tr.name, tr.kind) });
+      // Parallel: sequential fetching made the voice list appear a
+      // minute late (quality select looked "missing" meanwhile).
+      const settled = await Promise.all(
+        others.map(async (tr) => {
+          try {
+            const list = await fetchStreams(providerId, tr.url || matchUrl, s, e);
+            if (list.length) {
+              const best = pickBestStream(list, get("default_quality", "1080p"));
+              return { ...best, voice: voiceLabel(tr.name, tr.kind) } as StreamLink;
+            }
+          } catch {
+            /* alternate voice is best-effort */
           }
-        } catch {
-          /* alternate voice is best-effort */
-        }
-      }
+          return null;
+        }),
+      );
+      const out = settled.filter((stream): stream is StreamLink => stream !== null);
       return out.length ? out : undefined;
     },
     [fetchStreams, get],
@@ -490,23 +496,37 @@ export function Details() {
             const trs = await api.providerTranslations(cand.providerId, cand.matchUrl);
             // Every dub of this source (up to four) goes into the
             // player's voice list — not just the top-ranked one.
-            for (const tr of rankTranslations(trs).slice(0, 4)) {
-              try {
-                const list = await fetchStreams(cand.providerId, tr.url || cand.matchUrl, args.s, args.e);
-                if (!list.length) continue;
-                const label = `${cand.providerName} • ${voiceLabel(tr.name, tr.kind)}`;
-                collected.push({
-                  ...pickBestStream(list, get("default_quality", "1080p")),
-                  voice: label,
-                });
-                // Every quality of this foreign dub joins the player's
-                // quality pool too — switching quality may land on a
-                // stream from a different source entirely.
-                for (const stream of list) {
-                  qualityPool.push({ ...stream, voice: label });
-                }
-              } catch {
-                /* cross-source dub is best-effort */
+            // Fetched in parallel: sequential made qualities appear
+            // minutes late (users saw "no quality selector").
+            const dubResults = await Promise.all(
+              rankTranslations(trs)
+                .slice(0, 4)
+                .map(async (tr) => {
+                  try {
+                    const list = await fetchStreams(
+                      cand.providerId,
+                      tr.url || cand.matchUrl,
+                      args.s,
+                      args.e,
+                    );
+                    return { tr, list };
+                  } catch {
+                    return { tr, list: [] as StreamLink[] };
+                  }
+                }),
+            );
+            for (const { tr, list } of dubResults) {
+              if (!list.length) continue;
+              const label = `${cand.providerName} • ${voiceLabel(tr.name, tr.kind)}`;
+              collected.push({
+                ...pickBestStream(list, get("default_quality", "1080p")),
+                voice: label,
+              });
+              // Every quality of this foreign dub joins the player's
+              // quality pool too — switching quality may land on a
+              // stream from a different source entirely.
+              for (const stream of list) {
+                qualityPool.push({ ...stream, voice: label });
               }
             }
           } catch {
@@ -2200,23 +2220,29 @@ export function Details() {
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {starting && (
-          <StartSplash
-            title={data.title}
-            subtitle={
-              isTv
-                ? `Сезон ${effectiveSeason} • Серия ${effectiveEpisode}`
-                : "Скоро начнём"
-            }
-            backdrop={data.backdrop}
-            onCancel={() => {
-              startTokenRef.current += 1;
-              setStarting(false);
-            }}
-          />
-        )}
-      </AnimatePresence>
+      {/* Portal to body: inside the page's transformed scroller the
+          fixed splash loses the stacking war against the mascot (z-40
+          at app root) and the mascot peeks over the splash. */}
+      {createPortal(
+        <AnimatePresence>
+          {starting && (
+            <StartSplash
+              title={data.title}
+              subtitle={
+                isTv
+                  ? `Сезон ${effectiveSeason} • Серия ${effectiveEpisode}`
+                  : "Скоро начнём"
+              }
+              backdrop={data.backdrop}
+              onCancel={() => {
+                startTokenRef.current += 1;
+                setStarting(false);
+              }}
+            />
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
     </div>
   );
 }

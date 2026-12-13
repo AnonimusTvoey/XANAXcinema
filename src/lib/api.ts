@@ -173,6 +173,7 @@ export const api = {
     title: string;
     originalTitle?: string;
     episode: number;
+    season?: number;
     duration?: number;
   }) => call<SkipInterval[]>("skip_times", { payload }),
   healthCheck: () => call<HealthItem[]>("health_check"), // pre-flight monitor

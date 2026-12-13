@@ -84,17 +84,38 @@ async function restorePipWindow() {
   const previous = pipRestore;
   pipRestore = null;
   useUIStore.getState().setPipMode(false);
-  if (!previous || !isTauri()) return;
+  if (!isTauri()) return;
   const win = getCurrentWindow();
-  try {
-    await win.setAlwaysOnTop(false);
-    await win.setSize(new PhysicalSize(previous.size.width, previous.size.height));
-    await win.setPosition(new PhysicalPosition(previous.pos.x, previous.pos.y));
-    if (previous.maximized) await win.maximize();
-    await win.setMinSize(new LogicalSize(1120, 720));
-  } catch {
-    /* best-effort restore */
+  // Each step isolated: one failing call (e.g. oversized setSize at the
+  // PiP corner position gets clamped/rejected by Windows) must not
+  // abort the rest — that left the window stranded mini-sized over the
+  // main UI after exiting the player.
+  const step = async (fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch {
+      /* keep restoring the remaining steps */
+    }
+  };
+  await step(() => win.setAlwaysOnTop(false));
+  if (!previous) {
+    // Geometry unknown (state lost): still clear PiP window flags.
+    await step(() => win.setMinSize(new LogicalSize(1120, 720)));
+    return;
   }
+  // Position FIRST: sizing the full restored window while still parked
+  // at the bottom-right PiP corner makes Windows clamp it to the screen
+  // edge (592x333-style), stranding the mini geometry.
+  await step(() =>
+    win.setPosition(new PhysicalPosition(previous.pos.x, previous.pos.y)),
+  );
+  await step(() =>
+    win.setSize(new PhysicalSize(previous.size.width, previous.size.height)),
+  );
+  if (previous.maximized) {
+    await step(() => win.maximize());
+  }
+  await step(() => win.setMinSize(new LogicalSize(1120, 720)));
 }
 
 interface ControlState {
@@ -856,7 +877,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           const chaptersKey = snapshot.chapters
             .map((chapter) => `${chapter.time}:${chapter.title}`)
             .join("|");
-          if (chaptersKeyRef.current !== chaptersKey) {
+          // Only latch the key once duration is known: with duration=0 the
+          // last chapter's end collapses to its start and derivation
+          // would silently produce nothing — forever, if latched.
+          if (chaptersKeyRef.current !== chaptersKey && snapshot.duration > 0) {
             chaptersKeyRef.current = chaptersKey;
             const derived: SkipInterval[] = [];
             snapshot.chapters.forEach((chapter, chapterIndex) => {
@@ -1910,7 +1934,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   useEffect(() => {
     if (!playback.episode || control.duration <= 0) return;
     if (engine === "probing") return;
-    const key = `${playback.media.id}:${playback.episode}`;
+    const key = `${playback.media.id}:${playback.season ?? 0}:${playback.episode}`;
     if (skipFetchedKey.current === key) return;
     skipFetchedKey.current = key;
     // New episode: drop the previous episode's intervals immediately so
@@ -1940,6 +1964,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         title: playback.media.title,
         originalTitle: playback.media.originalTitle,
         episode: playback.episode,
+        season: playback.season ?? 1,
         duration: control.duration,
       })
       .then(finish)

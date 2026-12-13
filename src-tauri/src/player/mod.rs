@@ -849,19 +849,25 @@ impl MpvState {
                     continue;
                 };
                 unsafe {
-                    if IsWindowVisible(overlay) == 0 {
-                        continue;
-                    }
                     let main = hwnd_of_main(&app_watch).ok();
                     let main_hidden = match main {
                         Some(h) => IsWindowVisible(h) == 0 || IsIconic(h) != 0,
                         None => true,
                     };
                     let foreground = GetForegroundWindow();
-                    if main_hidden
-                        || (Some(foreground) != main && Some(foreground) != Some(overlay))
-                    {
-                        ShowWindow(overlay, SW_HIDE);
+                    let ours =
+                        Some(foreground) == main || Some(foreground) == Some(overlay);
+                    if main_hidden || !ours {
+                        if IsWindowVisible(overlay) != 0 {
+                            ShowWindow(overlay, SW_HIDE);
+                        }
+                    } else if IsWindowVisible(overlay) == 0 {
+                        // Self-heal deadlock: watchdog hid the dock while
+                        // another app was foreground, then Windows kept
+                        // the (now hidden) dock as foreground owner — no
+                        // Focused(true) ever fires for main again, and
+                        // wake pokes were gated off. Re-show it here.
+                        ShowWindow(overlay, SW_SHOW);
                     }
                 }
             }

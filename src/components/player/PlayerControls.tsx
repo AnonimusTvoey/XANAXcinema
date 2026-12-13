@@ -398,28 +398,57 @@ export function PlayerControls({
               />
             )}
 
-            {!compact && audioOptions.length > 0 && (
+            {/* One unified dub selector: cross-source voices (other
+                files/providers) AND audio tracks inside the current file
+                live in a single menu — two separate "dub" dropdowns side
+                by side confused everyone. Voice entries keep their
+                stream quality in the hint; in-file tracks are prefixed. */}
+            {!compact && voiceOptions && voiceOptions.length > 1 && onVoice ? (
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
                 minimal
-                className="hidden w-[150px] sm:block"
-                value={audioValue}
-                options={audioOptions}
-                onChange={onAudio}
+                className="hidden w-[168px] sm:block"
+                value={
+                  voiceValue &&
+                  voiceOptions.some((option) => option.value === voiceValue)
+                    ? `v:${voiceValue}`
+                    : audioOptions.length > 1
+                      ? `a:${audioValue}`
+                      : `v:${voiceValue || ""}`
+                }
+                options={[
+                  ...voiceOptions.map((option) => ({
+                    value: `v:${option.value}`,
+                    label: option.label,
+                    hint: option.hint,
+                  })),
+                  ...(audioOptions.length > 1
+                    ? audioOptions.map((option) => ({
+                        value: `a:${option.value}`,
+                        label: `В файле: ${option.label}`,
+                        hint: option.hint,
+                      }))
+                    : []),
+                ]}
+                onChange={(next) => {
+                  if (next.startsWith("v:")) onVoice(next.slice(2));
+                  else if (next.startsWith("a:")) onAudio(next.slice(2));
+                }}
                 icon={<AudioLines size={13} />}
               />
-            )}
-
-            {!compact && voiceOptions && voiceOptions.length > 1 && onVoice && (
-              <GlassSelect
-                direction="up" onOpenChange={onMenuOpenChange}
-                minimal
-                className="hidden w-[150px] lg:block"
-                value={voiceValue || ""}
-                options={voiceOptions}
-                onChange={onVoice}
-                icon={<AudioLines size={13} />}
-              />
+            ) : (
+              !compact &&
+              audioOptions.length > 0 && (
+                <GlassSelect
+                  direction="up" onOpenChange={onMenuOpenChange}
+                  minimal
+                  className="hidden w-[150px] sm:block"
+                  value={audioValue}
+                  options={audioOptions}
+                  onChange={onAudio}
+                  icon={<AudioLines size={13} />}
+                />
+              )
             )}
 
             {/* Subtitles are always reachable: embedded/external tracks when
@@ -428,7 +457,7 @@ export function PlayerControls({
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
                 minimal
-                className="w-[104px]"
+                className="w-[124px]"
                 value={subValue}
                 options={[
                   ...(subOptions.length > 0
