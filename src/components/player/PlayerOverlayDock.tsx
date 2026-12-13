@@ -1,13 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { ChevronLeft } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  ChevronLeft,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import {
   EndedBanner,
   EpisodePickerButton,
   PlayerControls,
+  type SubStyle,
   type TrackOption,
 } from "./PlayerControls";
-import { Button } from "../ui/Button";
 import { cn } from "../../lib/utils";
 import { api } from "../../lib/api";
 import type { Episode, SeasonSummary } from "../../lib/types";
@@ -49,6 +60,9 @@ interface DockState {
   mediaType?: string;
   canPrev?: boolean;
   episodePercents?: Record<string, number>;
+  pip?: boolean;
+  seekToast?: string | null;
+  subStyle?: SubStyle;
 }
 
 function act(payload: Record<string, unknown>) {
@@ -176,6 +190,15 @@ export function PlayerOverlayDock() {
 
   const visible = hover || menuOpen || (dock?.paused ?? false) || dock?.bannerKind === "ended";
 
+  // When the controls are hidden the transparent overlay window must not
+  // swallow clicks (they belong to the mpv surface / windows below).
+  // The main window re-pokes us on mouse move, which flips this back off.
+  useEffect(() => {
+    void getCurrentWindow()
+      .setIgnoreCursorEvents(!visible)
+      .catch(() => undefined);
+  }, [visible]);
+
   if (!dock) return <div className="h-full w-full bg-transparent" />;
 
   const banner =
@@ -190,38 +213,121 @@ export function PlayerOverlayDock() {
         onClose={() => act({ type: "close" })}
       />
     ) : dock.bannerKind === "skip" ? (
-      <div className="flex items-center gap-3 rounded-2xl border border-white/[0.10] bg-ink-950/55 px-3.5 py-2.5 backdrop-blur-2xl">
-        <div className="min-w-0 flex-1">
-          <p className="text-[12px] font-medium text-white/85">{dock.bannerLabel || "Опенинг"}</p>
-          <p className="text-[10px] text-white/40">AniSkip</p>
-        </div>
-        <Button
-          size="sm"
-          variant="soft"
-          className="border-white/20 bg-white font-semibold text-ink-950 hover:bg-white/85 hover:text-ink-950"
+      <div className="flex justify-end pb-1">
+        <button
+          type="button"
           onClick={() => act({ type: "skip" })}
+          className="flex items-center gap-2 rounded-full border border-white/25 bg-white/[0.12] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_16px_40px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl backdrop-saturate-150 transition hover:bg-white/[0.20] active:scale-[0.97]"
         >
-          Пропустить
-        </Button>
+          <SkipForward size={15} />
+          Пропустить {(dock.bannerLabel || "интро").toLowerCase()}
+        </button>
       </div>
     ) : undefined;
+
+  const backgroundClick = (event: React.MouseEvent) =>
+    !(event.target as HTMLElement).closest(
+      "button, input, a, select, [data-no-toggle]",
+    );
 
   return (
     <div
       className={cn(
-        "flex h-full w-full flex-col justify-between bg-transparent",
+        "relative flex h-full w-full flex-col justify-between bg-transparent",
         !visible && "cursor-none",
       )}
       onMouseMove={poke}
       onMouseLeave={() => setHover(false)}
+      onClick={(event) => {
+        if (backgroundClick(event)) act({ type: "toggle" });
+      }}
+      onDoubleClick={(event) => {
+        if (backgroundClick(event)) act({ type: "fullscreen" });
+      }}
     >
+      {/* Dim the video while a dock menu is open. */}
       <div
         className={cn(
-          "transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          "pointer-events-none absolute inset-0 bg-black/30 transition-opacity duration-300",
+          menuOpen ? "opacity-100" : "opacity-0",
+        )}
+      />
+
+      {/* Native pause indicator (web has its own big play overlay). */}
+      {dock.paused && dock.ready && !dock.buffering && !dock.pip && (
+        <div className="pointer-events-none absolute inset-0 z-10 grid place-items-center">
+          <span className="grid h-16 w-16 place-items-center rounded-full border border-white/25 bg-white/[0.12] text-white shadow-[0_20px_60px_-16px_rgba(0,0,0,0.9)] backdrop-blur-xl">
+            <Play size={24} className="ml-1 fill-current" />
+          </span>
+        </div>
+      )}
+
+      {/* Big center HUD mirror (web engine renders the same card). */}
+      <AnimatePresence>
+        {dock.seekToast && (
+          <motion.div
+            key={dock.seekToast}
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 1.06 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
+            className="pointer-events-none absolute inset-0 z-20 grid place-items-center"
+          >
+            <div className="flex flex-col items-center gap-3 rounded-[28px] border border-white/[0.20] bg-[rgba(22,22,28,0.55)] px-9 py-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_24px_60px_-16px_rgba(0,0,0,0.8)] backdrop-blur-2xl backdrop-saturate-150">
+              {dock.seekToast.startsWith("Громкость") ? (
+                <>
+                  <Volume2 size={36} className="text-white/90" />
+                  <p className="text-[19px] font-semibold tabular-nums text-white">
+                    {dock.seekToast}
+                  </p>
+                </>
+              ) : dock.seekToast === "Без звука" ? (
+                <>
+                  <VolumeX size={36} className="text-white/90" />
+                  <p className="text-[19px] font-semibold text-white">Без звука</p>
+                </>
+              ) : dock.seekToast === "Играет" ? (
+                <Play size={40} className="fill-current text-white/95" />
+              ) : dock.seekToast === "Пауза" ? (
+                <>
+                  <Pause size={36} className="fill-current text-white/90" />
+                  <p className="text-[13px] font-medium text-white/70">Пауза</p>
+                </>
+              ) : dock.seekToast.startsWith("−") ? (
+                <>
+                  <RotateCcw size={36} className="text-white/90" />
+                  <p className="text-[19px] font-semibold tabular-nums text-white">
+                    {dock.seekToast}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <RotateCw size={36} className="text-white/90" />
+                  <p className="text-[19px] font-semibold tabular-nums text-white">
+                    {dock.seekToast}
+                  </p>
+                </>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <div
+        className={cn(
+          "transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
           visible ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-2 opacity-0",
         )}
       >
-        <div className="flex h-12 items-center gap-2 bg-gradient-to-b from-ink-950/70 via-ink-950/30 to-transparent px-3">
+        <div
+          data-no-toggle
+          className="flex h-12 items-center gap-2 bg-gradient-to-b from-ink-950/70 via-ink-950/30 to-transparent px-3"
+          onMouseDown={(event) => {
+            // Drag the MAIN window by its header background (used in PiP
+            // where there is no titlebar). Buttons keep their own clicks.
+            if ((event.target as HTMLElement).closest("button, input, a")) return;
+            act({ type: "drag" });
+          }}
+        >
           <button
             type="button"
             onClick={() => act({ type: "close" })}
@@ -260,7 +366,7 @@ export function PlayerOverlayDock() {
       <div
         ref={cardRef}
         className={cn(
-          "transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          "transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
           visible ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-3 opacity-0",
         )}
       >
@@ -284,6 +390,11 @@ export function PlayerOverlayDock() {
           canNext={dock.canNext}
           canPrev={dock.canPrev}
           onPrev={() => act({ type: "prev" })}
+          compact={dock.pip}
+          pipOn={dock.pip}
+          onPip={() => act({ type: "pip" })}
+          subStyle={dock.subStyle}
+          onSubStyle={(patch) => act({ type: "substyle", patch })}
           fullscreen={dock.fullscreen}
           banner={banner}
           upscaleValue={dock.upscaleValue}

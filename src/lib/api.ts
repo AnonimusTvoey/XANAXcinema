@@ -161,6 +161,8 @@ export const api = {
   playerStop: () => call<void>("player_stop"),
   playerUpscale: (mode: string) => call<string>("player_upscale", { mode }),
   playerNight: (enabled: boolean) => call<void>("player_night", { enabled }),
+  playerSubStyle: (payload: { size: number; color: string; backface: string; delay: number }) =>
+    call<void>("player_sub_style", { payload }),
   skipTimes: (payload: {
     title: string;
     originalTitle?: string;

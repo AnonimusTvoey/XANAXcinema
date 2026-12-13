@@ -162,7 +162,7 @@ export function Hero({ items, isSaved, onQuickAdd, eyebrow = "В тренде н
             </p>
 
             <div className="mt-7 flex items-center gap-2.5">
-              <Button size="lg" variant="primary" onClick={() => open(true)} className="px-7">
+              <Button size="lg" variant="primary" data-tour="hero-play" onClick={() => open(true)} className="px-7">
                 <Play size={16} className="fill-current" />
                 Смотреть
               </Button>

@@ -9,10 +9,24 @@ import { Details } from "../../pages/Details";
 import { Library } from "../../pages/Library";
 import { Settings } from "../../pages/Settings";
 import { NotFound } from "../../pages/NotFound";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { softSpring } from "../../lib/utils";
+import { useUIStore } from "../../store/ui";
+
+const PIP_EDGES: { dir: Parameters<ReturnType<typeof getCurrentWindow>["startResizeDragging"]>[0]; className: string }[] = [
+  { dir: "East", className: "right-0 top-3 bottom-3 w-[10px] cursor-ew-resize" },
+  { dir: "West", className: "left-0 top-3 bottom-3 w-[10px] cursor-ew-resize" },
+  { dir: "North", className: "top-0 left-3 right-3 h-[10px] cursor-ns-resize" },
+  { dir: "South", className: "bottom-0 left-3 right-3 h-[10px] cursor-ns-resize" },
+  { dir: "NorthEast", className: "right-0 top-0 h-4 w-4 cursor-nesw-resize" },
+  { dir: "NorthWest", className: "left-0 top-0 h-4 w-4 cursor-nwse-resize" },
+  { dir: "SouthEast", className: "right-0 bottom-0 h-4 w-4 cursor-nwse-resize" },
+  { dir: "SouthWest", className: "left-0 bottom-0 h-4 w-4 cursor-nesw-resize" },
+];
 
 export function AppShell() {
   const location = useLocation();
+  const pipMode = useUIStore((state) => state.pipMode);
   const scroller = useRef<HTMLElement>(null);
 
   const routes = useRoutes(
@@ -33,10 +47,10 @@ export function AppShell() {
 
   return (
     <div className="relative z-10 flex h-full w-full flex-col overflow-hidden">
-      <Titlebar />
+      {!pipMode && <Titlebar />}
 
       <div className="relative flex min-h-0 flex-1">
-        <Sidebar />
+        {!pipMode && <Sidebar />}
 
         <main
           ref={scroller}
@@ -57,6 +71,23 @@ export function AppShell() {
           </AnimatePresence>
         </main>
       </div>
+
+      {/* PiP resize handles: undecorated windows have no native grips,
+          so invisible edge strips start a Tauri resize drag. */}
+      {pipMode &&
+        PIP_EDGES.map((edge) => (
+          <div
+            key={edge.dir}
+            className={`fixed z-[290] touch-none ${edge.className}`}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              event.preventDefault();
+              void getCurrentWindow()
+                .startResizeDragging(edge.dir)
+                .catch(() => undefined);
+            }}
+          />
+        ))}
     </div>
   );
 }

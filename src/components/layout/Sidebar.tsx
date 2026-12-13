@@ -119,6 +119,7 @@ export function Sidebar() {
 
   return (
     <motion.aside
+      data-tour="sidebar"
       animate={{ width: effectiveCollapsed ? 76 : 236 }}
       transition={paneTransition}
       onMouseEnter={() => setHovered(true)}

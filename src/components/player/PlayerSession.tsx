@@ -1,32 +1,66 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import Hls from "hls.js";
 import {
   AlertTriangle,
   ChevronLeft,
+  Pause,
   Play,
+  RotateCcw,
+  RotateCw,
   SkipForward,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import type { Episode, Playback, PlayerTrack, SkipInterval } from "../../lib/types";
 import { emitTo, listen } from "@tauri-apps/api/event";
-import { getCurrentWindow, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/window";
+import {
+  currentMonitor,
+  getCurrentWindow,
+  LogicalSize,
+  PhysicalPosition,
+  PhysicalSize,
+} from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { api, isTauri } from "../../lib/api";
 import { useSettings } from "../../store/settings";
 import { usePlayerStore } from "../../store/player";
 import { useLibraryStore } from "../../store/library";
+import { useUIStore } from "../../store/ui";
 import { toast } from "../../store/toast";
-import { clamp, cn, formatTime, percent, qualityRank } from "../../lib/utils";
+import { clamp, cn, formatTime, percent, qualityRank, spring } from "../../lib/utils";
 import {
   EndedBanner,
   EpisodePickerButton,
   PlayerControls,
+  SUB_CUE_SIZE,
+  SUB_NATIVE_SIZE,
   preferredStream,
+  type SubStyle,
 } from "./PlayerControls";
 import { Button } from "../ui/Button";
 import { Spinner } from "../ui/Spinner";
 
 type Engine = "probing" | "native" | "web";
+
+/** Big Netflix-style center HUD (seek / volume / play-pause flashes). */
+type Hud =
+  | { kind: "seek"; delta: number; nonce: number }
+  | { kind: "volume"; level: number; muted: boolean; nonce: number }
+  | { kind: "play" | "pause"; nonce: number };
+
+type HudInput =
+  | { kind: "seek"; delta: number }
+  | { kind: "volume"; level: number; muted: boolean }
+  | { kind: "play" | "pause" };
+
+/** Window bounds to restore after PiP. Module-level so it survives the
+    PlayerSession remount that happens on episode change. */
+let pipRestore: {
+  size: { width: number; height: number };
+  pos: { x: number; y: number };
+  maximized: boolean;
+} | null = null;
 
 interface ControlState {
   time: number;
@@ -101,11 +135,30 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const [advancing, setAdvancing] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
-  const [upscaleMode, setUpscaleMode] = useState("off");
+  const [upscaleMode, setUpscaleMode] = useState(() =>
+    settings.get("upscale_mode", "off"),
+  );
+  const upscaleModeRef = useRef(upscaleMode);
+  upscaleModeRef.current = upscaleMode;
+  const autoSubTried = useRef(false);
   const [nightOn, setNightOn] = useState(false);
   const [skipIntervals, setSkipIntervals] = useState<SkipInterval[]>([]);
   const skipFetchedKey = useRef<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hud, setHud] = useState<Hud | null>(null);
+  const hudTimer = useRef<number | null>(null);
+  const hudNonce = useRef(0);
+  const [pipOn, setPipOn] = useState(() => useUIStore.getState().pipMode);
+  const pipOnRef = useRef(pipOn);
+  pipOnRef.current = pipOn;
+  const [subStyle, setSubStyle] = useState<SubStyle>(() => {
+    const defaults: SubStyle = { size: "m", color: "#FFFFFF", bg: true, delay: 0 };
+    try {
+      return { ...defaults, ...JSON.parse(settings.get("sub_style", "{}")) };
+    } catch {
+      return defaults;
+    }
+  });
   const [pickerSeason, setPickerSeason] = useState(
     playback.season ?? playback.seasons?.[0]?.seasonNumber ?? 1,
   );
@@ -126,6 +179,65 @@ export function PlayerSession({ playback }: { playback: Playback }) {
 
   const controlsVisible = controlsHover || control.paused || menuOpen || ended;
   skipIntervalsRef.current = skipIntervals;
+
+  const flashHud = useCallback(
+    (next: HudInput) => {
+      hudNonce.current += 1;
+      setHud({ ...next, nonce: hudNonce.current } as Hud);
+      if (hudTimer.current) window.clearTimeout(hudTimer.current);
+      hudTimer.current = window.setTimeout(
+        () => setHud(null),
+        next.kind === "seek" ? 750 : 900,
+      );
+    },
+    [],
+  );
+
+  // Text mirror of the HUD for the native dock (which renders its own HUD).
+  const seekToastText: string | null = !hud
+    ? null
+    : hud.kind === "seek"
+      ? `${hud.delta < 0 ? "−" : "+"}${Math.abs(hud.delta)} сек`
+      : hud.kind === "volume"
+        ? hud.muted
+          ? "Без звука"
+          : `Громкость ${Math.round(hud.level)}%`
+        : hud.kind === "play"
+          ? "Играет"
+          : "Пауза";
+
+  // Persist + apply subtitle appearance (native mpv properties / web ::cue).
+  useEffect(() => {
+    void settings.update("sub_style", JSON.stringify(subStyle)).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subStyle]);
+
+  useEffect(() => {
+    if (engine === "native" && isTauri()) {
+      void api
+        .playerSubStyle({
+          size: SUB_NATIVE_SIZE[subStyle.size],
+          color: subStyle.color,
+          backface: subStyle.bg ? "#C0000000" : "#00000000",
+          delay: subStyle.delay,
+        })
+        .catch(() => undefined);
+    }
+    let styleEl = document.getElementById("xanax-sub-style") as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = "xanax-sub-style";
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = `video::cue { font-size: ${SUB_CUE_SIZE[subStyle.size]} !important; color: ${subStyle.color} !important; background: ${subStyle.bg ? "rgba(0,0,0,0.75)" : "transparent"} !important; }`;
+  }, [engine, subStyle]);
+
+  const subStyleRef = useRef(subStyle);
+  subStyleRef.current = subStyle;
+
+  const patchSubStyle = useCallback((patch: Partial<SubStyle>) => {
+    setSubStyle((current) => ({ ...current, ...patch }));
+  }, []);
 
   const pokeControls = useCallback(() => {
     const wasHover = hoverRef.current;
@@ -250,6 +362,26 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   }, []);
 
   const close = useCallback(() => {
+    // Leaving the player from PiP must restore the full window first.
+    if (pipOnRef.current && isTauri()) {
+      const win = getCurrentWindow();
+      const previous = pipRestore;
+      void (async () => {
+        try {
+          await win.setAlwaysOnTop(false);
+          if (previous) {
+            await win.setSize(new PhysicalSize(previous.size.width, previous.size.height));
+            await win.setPosition(new PhysicalPosition(previous.pos.x, previous.pos.y));
+            if (previous.maximized) await win.maximize();
+          }
+          await win.setMinSize(new LogicalSize(1120, 720));
+        } catch {
+          /* window restore is best-effort on close */
+        }
+      })();
+      pipRestore = null;
+      useUIStore.getState().setPipMode(false);
+    }
     if (engineRef.current === "native") {
       void api.playerPause(true).catch(() => undefined);
     } else {
@@ -341,6 +473,20 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         if (!active) return;
         await api.playerVolume(controlRef.current.volume).catch(() => undefined);
         await api.playerSpeed(1).catch(() => undefined);
+        // Re-apply persisted upscale + subtitle appearance to the new mpv
+        // instance (properties do not survive destroy/init per episode).
+        if (upscaleModeRef.current !== "off") {
+          await api.playerUpscale(upscaleModeRef.current).catch(() => undefined);
+        }
+        const ss = subStyleRef.current;
+        await api
+          .playerSubStyle({
+            size: SUB_NATIVE_SIZE[ss.size],
+            color: ss.color,
+            backface: ss.bg ? "#C0000000" : "#00000000",
+            delay: ss.delay,
+          })
+          .catch(() => undefined);
         update({ paused: false, buffering: true });
       } catch (error) {
         if (!active) return;
@@ -379,6 +525,18 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           hwdec: snapshot.hwdec ?? null,
           ready: snapshot.ready,
         });
+        // Auto-enable the first subtitle track when mpv has none selected
+        // (external/embedded subs otherwise stay off despite existing).
+        if (!autoSubTried.current && snapshot.subTracks.length > 0) {
+          autoSubTried.current = true;
+          if (snapshot.subId == null) {
+            const first = snapshot.subTracks[0];
+            if (first) {
+              void api.playerTrack("sub", first.id).catch(() => undefined);
+              update({ subId: first.id });
+            }
+          }
+        }
         if (snapshot.eof && Date.now() > suppressEndedUntil.current) {
           setEnded(true);
         }
@@ -386,7 +544,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         /* player may be shutting down */
       }
     };
-    const timer = window.setInterval(() => void tick(), 450);
+    const timer = window.setInterval(() => void tick(), 250);
     void tick();
     return () => {
       active = false;
@@ -410,6 +568,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       void api.playerSetBounds(bounds).catch(() => undefined);
     };
     const push = () => {
+      // In PiP the user drags the window continuously — push bounds
+      // immediately so the video never lags behind the frame edges.
+      if (pipOnRef.current) {
+        pushNow();
+        return;
+      }
       if (timer) window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         timer = null;
@@ -488,11 +652,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       mediaType: playback.media.mediaType,
       canPrev: Boolean(playback.prev),
       episodePercents,
+      pip: pipOn,
+      seekToast: seekToastText,
+      subStyle,
     }).catch(() => undefined);
     // Option lists are read from the latest render closure; control polls
     // every 450ms re-run this effect and keep the overlay state fresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, control, upscaleMode, nightOn, fullscreen, ended, skipIntervals, countdown, advancing, episodePercents]);
+  }, [engine, control, upscaleMode, nightOn, fullscreen, ended, skipIntervals, countdown, advancing, episodePercents, pipOn, seekToastText]);
 
   useEffect(() => {
     if (engine !== "native") return;
@@ -559,6 +726,19 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           case "prev":
             void goPrev();
             break;
+          case "pip":
+            void togglePip();
+            break;
+          case "drag":
+            void getCurrentWindow()
+              .startDragging()
+              .catch(() => undefined);
+            break;
+          case "substyle": {
+            const patch = (action.patch ?? {}) as Partial<SubStyle>;
+            patchSubStyle(patch);
+            break;
+          }
           case "jump":
             if (jumpSeason > 0 && jumpEpisode > 0) {
               void jumpToEpisode(jumpSeason, jumpEpisode);
@@ -624,6 +804,27 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         if (disposed) return;
         unlisteners.push(await win.onMoved(queueSync));
         unlisteners.push(await win.onResized(queueSync));
+        // The overlay (always-on-top, full-window) would otherwise stay
+        // above other apps and swallow their clicks after Alt-Tab.
+        // Hide it only when NEITHER window is focused (clicking dock
+        // controls focuses the overlay itself — that must stay visible).
+        unlisteners.push(
+          await win.onFocusChanged(({ payload: focused }) => {
+            void (async () => {
+              try {
+                if (focused) {
+                  await overlay.show();
+                  return;
+                }
+                await new Promise((resolve) => window.setTimeout(resolve, 90));
+                const overlayFocused = await overlay.isFocused().catch(() => false);
+                if (!overlayFocused) await overlay.hide();
+              } catch {
+                /* best-effort */
+              }
+            })();
+          }),
+        );
       } catch {
         /* overlay window may not exist yet */
       }
@@ -681,6 +882,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           external: true,
         }),
       );
+      // Auto-enable the first track when the browser left none selected.
+      if (tracks.length > 0 && !tracks.some((track) => track.selected)) {
+        const first = video.textTracks[0];
+        if (first) {
+          first.mode = "showing";
+          tracks[0]!.selected = true;
+        }
+      }
       update({
         subTracks: tracks,
         subId: tracks.find((track) => track.selected)?.id ?? null,
@@ -788,8 +997,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       hlsRef.current = hls;
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         syncHlsAudio();
+        syncSubs();
         void video.play().catch(() => undefined);
       });
+      hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => syncSubs());
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (!data.fatal) return;
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
@@ -877,6 +1088,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
 
   /* ---------------------------------------------------------------- actions */
   const toggle = useCallback(() => {
+    flashHud(
+      controlRef.current.paused ? { kind: "play" } : { kind: "pause" },
+    );
     if (engineRef.current === "native") {
       void api
         .playerTogglePause()
@@ -917,8 +1131,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   );
 
   const skip = useCallback(
-    (delta: number) => seek(controlRef.current.time + delta),
-    [seek],
+    (delta: number) => {
+      flashHud({ kind: "seek", delta });
+      seek(controlRef.current.time + delta);
+    },
+    [seek, flashHud],
   );
 
   const setVolume = useCallback(
@@ -947,8 +1164,13 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       const video = videoRef.current;
       if (video) video.muted = next;
     }
+    flashHud({
+      kind: "volume",
+      level: next ? 0 : controlRef.current.volume,
+      muted: next,
+    });
     update({ muted: next });
-  }, [update]);
+  }, [update, flashHud]);
 
   const setSpeed = useCallback(
     (value: number) => {
@@ -1006,6 +1228,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     (url: string) => {
       const next = playback.streams?.find((stream) => stream.url === url);
       if (!next || next.url === playback.stream.url) return;
+      // Remember the manually chosen quality for future sessions.
+      if (next.quality && next.quality !== "Auto") {
+        void settings.update("default_quality", next.quality).catch(() => undefined);
+      }
       update({ buffering: true });
       usePlayerStore.getState().replace({
         ...playback,
@@ -1140,6 +1366,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const applyUpscale = useCallback(
     (mode: string) => {
       setUpscaleMode(mode);
+      void settings.update("upscale_mode", mode).catch(() => undefined);
       if (engineRef.current !== "native") {
         toast("Upscale доступен только в libmpv", "info");
         return;
@@ -1224,6 +1451,67 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     }
   }, []);
 
+  /* Picture-in-picture: shrink the app window itself into a corner mini
+     player (always on top, chrome hidden) — the mpv surface and web
+     video follow the host bounds automatically. */
+  const togglePip = useCallback(async () => {
+    if (!isTauri()) {
+      toast("Мини-плеер доступен в приложении", "info");
+      return;
+    }
+    const win = getCurrentWindow();
+    try {
+      if (!pipOn) {
+        if (fullscreenRef.current) await toggleFullscreen();
+        const [size, pos, maximized] = await Promise.all([
+          win.outerSize(),
+          win.outerPosition(),
+          win.isMaximized(),
+        ]);
+        pipRestore = {
+          size: { width: size.width, height: size.height },
+          pos: { x: pos.x, y: pos.y },
+          maximized,
+        };
+        if (maximized) await win.unmaximize();
+        await win.setMinSize(new LogicalSize(320, 210));
+        await win.setSize(new LogicalSize(560, 330));
+        const monitor = await currentMonitor().catch(() => null);
+        if (monitor) {
+          const scale = await win.scaleFactor().catch(() => 1);
+          const w = Math.round(560 * scale);
+          const h = Math.round(330 * scale);
+          await win.setPosition(
+            new PhysicalPosition(
+              monitor.position.x + monitor.size.width - w - 18,
+              monitor.position.y + monitor.size.height - h - 18,
+            ),
+          );
+        }
+        await win.setAlwaysOnTop(true);
+        setPipOn(true);
+        useUIStore.getState().setPipMode(true);
+      } else {
+        const previous = pipRestore;
+        await win.setAlwaysOnTop(false);
+        if (previous) {
+          await win.setSize(new PhysicalSize(previous.size.width, previous.size.height));
+          await win.setPosition(new PhysicalPosition(previous.pos.x, previous.pos.y));
+          if (previous.maximized) await win.maximize();
+        }
+        await win.setMinSize(new LogicalSize(1120, 720));
+        setPipOn(false);
+        useUIStore.getState().setPipMode(false);
+        pipRestore = null;
+      }
+      window.setTimeout(() => pushBoundsRef.current?.(), 200);
+      window.setTimeout(() => pushBoundsRef.current?.(), 700);
+      window.setTimeout(() => pushBoundsRef.current?.(), 1400);
+    } catch (error) {
+      toast("Не удалось переключить мини-плеер", "error", String(error));
+    }
+  }, [pipOn, toggleFullscreen]);
+
   /* -------------------------------------------------------------- autoplay */
   const autoplayNext = settings.getBool("autoplay_next", true);
   const canNext = Boolean(playback.next);
@@ -1253,6 +1541,22 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      // Space after clicking a button/slider must still toggle play:
+      // the focused control would otherwise swallow it (button activation
+      // on keyup / range input doing nothing). Blur it first so the
+      // keyup click cannot land on the control either.
+      if (
+        event.key === " " &&
+        target &&
+        (target.tagName === "BUTTON" ||
+          (target.tagName === "INPUT" &&
+            (target as HTMLInputElement).type === "range"))
+      ) {
+        event.preventDefault();
+        target.blur();
+        toggle();
+        return;
+      }
       if (
         target &&
         (target.tagName === "INPUT" ||
@@ -1277,14 +1581,20 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           event.preventDefault();
           skip(10);
           break;
-        case "ArrowUp":
+        case "ArrowUp": {
           event.preventDefault();
-          setVolume(controlRef.current.volume + 5);
+          const nextVolume = clamp(controlRef.current.volume + 5, 0, 130);
+          setVolume(nextVolume);
+          flashHud({ kind: "volume", level: nextVolume, muted: false });
           break;
-        case "ArrowDown":
+        }
+        case "ArrowDown": {
           event.preventDefault();
-          setVolume(controlRef.current.volume - 5);
+          const nextVolume = clamp(controlRef.current.volume - 5, 0, 130);
+          setVolume(nextVolume);
+          flashHud({ kind: "volume", level: nextVolume, muted: nextVolume === 0 });
           break;
+        }
         case "m":
           toggleMute();
           break;
@@ -1294,8 +1604,26 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         case "n":
           if (canNext) void advance();
           break;
+        case "Enter":
+          // Confirm/play when focus is not on an interactive control
+          // (buttons/inputs keep their native Enter behaviour).
+          if (!target?.closest("button, a, select")) {
+            event.preventDefault();
+            toggle();
+          }
+          break;
+        case "s": {
+          const interval = skipIntervalsRef.current.find(
+            (item) =>
+              controlRef.current.time >= item.start &&
+              controlRef.current.time <= item.end,
+          );
+          if (interval) seek(interval.end + 0.5);
+          break;
+        }
         case "Escape":
-          if (fullscreenRef.current) void toggleFullscreen();
+          if (pipOnRef.current) void togglePip();
+          else if (fullscreenRef.current) void toggleFullscreen();
           else close();
           break;
         default:
@@ -1304,7 +1632,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, skip, setVolume, toggleMute, toggleFullscreen, advance, close, canNext]);
+  }, [toggle, skip, setVolume, toggleMute, toggleFullscreen, togglePip, flashHud, seek, advance, close, canNext]);
 
   /* ------------------------------------------------------------------- view */
   const qualityOptions = useMemo(() => {
@@ -1373,22 +1701,22 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       )
     : undefined;
 
-  const skipBanner = currentSkip ? (
-    <div className="flex items-center gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.035] px-3.5 py-2.5">
-      <span className="grid h-8 w-8 place-items-center rounded-xl bg-white/[0.06] text-white/75">
-        <SkipForward size={13} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-[12px] font-medium text-white/85">
-          {currentSkip.kind === "ed" ? "Эндинг" : "Опенинг"}
-        </p>
-        <p className="text-[10px] text-white/35">AniSkip • до {formatTime(currentSkip.end)}</p>
-      </div>
-      <Button size="sm" variant="primary" onClick={() => seek(currentSkip.end + 0.5)}>
-        Пропустить
-      </Button>
-    </div>
-  ) : undefined;
+  // Netflix-style big skip pill, floating above the controls (web engine;
+  // the native dock renders its own version from dock state).
+  const skipButton = currentSkip ? (
+    <motion.button
+      type="button"
+      initial={{ opacity: 0, x: 18 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 12 }}
+      transition={spring}
+      onClick={() => seek(currentSkip.end + 0.5)}
+      className="absolute bottom-[124px] right-5 z-30 flex items-center gap-2 rounded-full border border-white/25 bg-white/[0.12] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_16px_40px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl backdrop-saturate-150 transition hover:bg-white/[0.20] active:scale-[0.97]"
+    >
+      <SkipForward size={15} />
+      Пропустить {currentSkip.kind === "ed" ? "эндинг" : "интро"}
+    </motion.button>
+  ) : null;
 
   return (
     <motion.div
@@ -1402,12 +1730,29 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       )}
       onMouseMove={pokeControls}
       onMouseLeave={() => setControlsHover(false)}
+      onClickCapture={(event) => {
+        // Never leave keyboard focus on a player control: a focused
+        // button/slider would swallow Space (activating itself instead
+        // of play/pause). Blur whatever was clicked (click still fires).
+        const el = (event.target as HTMLElement).closest(
+          "button, input, select, a, [tabindex]",
+        );
+        if (el instanceof HTMLElement) el.blur();
+      }}
     >
+      {/* Dim the video while a player menu is open (web engine). */}
+      <div
+        className={cn(
+          "pointer-events-none absolute inset-0 z-[15] bg-ink-950/35 transition-opacity duration-300",
+          menuOpen ? "opacity-100" : "opacity-0",
+        )}
+      />
+
       {engine !== "native" && (
       <header
         data-tauri-drag-region
         className={cn(
-          "absolute inset-x-0 top-0 z-20 flex h-12 items-center gap-2 bg-gradient-to-b from-ink-950/70 via-ink-950/30 to-transparent px-3 transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          "absolute inset-x-0 top-0 z-20 flex h-12 items-center gap-2 bg-gradient-to-b from-ink-950/70 via-ink-950/30 to-transparent px-3 transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
           controlsVisible ? "translate-y-0 opacity-100" : "pointer-events-none -translate-y-2 opacity-0",
         )}
       >
@@ -1577,10 +1922,69 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         </div>
 
         {engine !== "native" && (
+        <>
+          <AnimatePresence>{skipButton}</AnimatePresence>
+          <AnimatePresence>
+            {hud && (
+              <motion.div
+                key={hud.nonce}
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 1.06 }}
+                transition={spring}
+                className="pointer-events-none absolute inset-0 z-30 grid place-items-center"
+              >
+                <div className="flex flex-col items-center gap-3 rounded-[28px] border border-white/[0.20] bg-[rgba(22,22,28,0.55)] px-9 py-6 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_24px_60px_-16px_rgba(0,0,0,0.8)] backdrop-blur-2xl backdrop-saturate-150">
+                  {hud.kind === "seek" && (
+                    <>
+                      {hud.delta < 0 ? (
+                        <RotateCcw size={36} className="text-white/90" />
+                      ) : (
+                        <RotateCw size={36} className="text-white/90" />
+                      )}
+                      <p className="text-[19px] font-semibold tabular-nums text-white">
+                        {hud.delta < 0 ? "−" : "+"}
+                        {Math.abs(hud.delta)} сек
+                      </p>
+                    </>
+                  )}
+                  {hud.kind === "volume" && (
+                    <>
+                      {hud.muted || hud.level <= 0 ? (
+                        <VolumeX size={36} className="text-white/90" />
+                      ) : (
+                        <Volume2 size={36} className="text-white/90" />
+                      )}
+                      <p className="text-[19px] font-semibold tabular-nums text-white">
+                        {hud.muted ? "Без звука" : `${Math.round(hud.level)}%`}
+                      </p>
+                      <div className="h-[5px] w-[168px] overflow-hidden rounded-full bg-white/[0.16]">
+                        <div
+                          className="h-full rounded-full bg-white transition-[width] duration-100"
+                          style={{
+                            width: `${clamp(hud.muted ? 0 : hud.level / 100, 0, 1) * 100}%`,
+                          }}
+                        />
+                      </div>
+                    </>
+                  )}
+                  {hud.kind === "play" && (
+                    <Play size={40} className="fill-current text-white/95" />
+                  )}
+                  {hud.kind === "pause" && (
+                    <>
+                      <Pause size={36} className="fill-current text-white/90" />
+                      <p className="text-[13px] font-medium text-white/70">Пауза</p>
+                    </>
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         <div
           ref={dockRef}
           className={cn(
-            "absolute inset-x-0 bottom-0 z-30 transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
+            "absolute inset-x-0 bottom-0 z-30 transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
             controlsVisible
               ? "translate-y-0 opacity-100"
               : "pointer-events-none translate-y-3 opacity-0",
@@ -1607,7 +2011,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         canPrev={Boolean(playback.prev)}
         onPrev={() => void goPrev()}
         fullscreen={fullscreen}
-        banner={endedBanner ?? skipBanner}
+        banner={endedBanner}
         upscaleValue={upscaleMode}
         nightOn={nightOn}
         onUpscale={applyUpscale}
@@ -1627,8 +2031,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         onNext={() => void advance()}
         onFullscreen={() => void toggleFullscreen()}
         onMenuOpenChange={setMenuOpen}
+        compact={pipOn}
+        pipOn={pipOn}
+        onPip={() => void togglePip()}
+        subStyle={subStyle}
+        onSubStyle={patchSubStyle}
           />
         </div>
+        </>
         )}
       </div>
     </motion.div>

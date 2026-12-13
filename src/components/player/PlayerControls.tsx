@@ -2,14 +2,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AudioLines,
+  Captions,
   Check,
   Gauge,
   ListVideo,
   Maximize,
   Minimize,
+  Minus,
   MoonStar,
   Pause,
+  PictureInPicture2,
   Play,
+  Plus,
   RotateCcw,
   RotateCw,
   SkipBack,
@@ -38,6 +42,30 @@ export interface TrackOption {
   label: string;
   hint?: string;
 }
+
+/** Subtitle appearance (native mpv properties + web ::cue styling). */
+export interface SubStyle {
+  size: "s" | "m" | "l" | "xl";
+  color: string;
+  bg: boolean;
+  delay: number;
+}
+
+export const SUB_NATIVE_SIZE: Record<SubStyle["size"], number> = {
+  s: 38,
+  m: 52,
+  l: 68,
+  xl: 86,
+};
+
+export const SUB_CUE_SIZE: Record<SubStyle["size"], string> = {
+  s: "85%",
+  m: "100%",
+  l: "122%",
+  xl: "148%",
+};
+
+export const SUB_COLORS = ["#FFFFFF", "#FFE14D", "#4DD8FF", "#7DFF9E", "#FF9EC6"];
 
 interface PlayerControlsProps {
   time: number;
@@ -80,6 +108,12 @@ interface PlayerControlsProps {
   onUpscale: (value: string) => void;
   onNight: () => void;
   onMenuOpenChange?: (open: boolean) => void;
+  /** Compact layout for the PiP mini player (hides upscale/night). */
+  compact?: boolean;
+  pipOn?: boolean;
+  onPip?: () => void;
+  subStyle?: SubStyle;
+  onSubStyle?: (patch: Partial<SubStyle>) => void;
 }
 
 const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -125,6 +159,11 @@ export function PlayerControls({
   onUpscale,
   onNight,
   onMenuOpenChange,
+  compact,
+  pipOn,
+  onPip,
+  subStyle,
+  onSubStyle,
 }: PlayerControlsProps) {
   const [drag, setDrag] = useState<number | null>(null);
   const value = drag ?? time;
@@ -251,19 +290,21 @@ export function PlayerControls({
               icon={<Gauge size={13} />}
             />
 
-            <GlassSelect
-              direction="up" onOpenChange={onMenuOpenChange}
-              minimal
-              className="w-[118px]"
-              value={upscaleValue}
-              options={[
-                { value: "off", label: "Off" },
-                { value: "enhanced", label: "Улучшение" },
-                { value: "anime4k", label: "Anime4K" },
-                { value: "fsr", label: "FSR" },
-              ]}
-              onChange={onUpscale}
-            />
+            {!compact && (
+              <GlassSelect
+                direction="up" onOpenChange={onMenuOpenChange}
+                minimal
+                className="w-[118px]"
+                value={upscaleValue}
+                options={[
+                  { value: "off", label: "Off" },
+                  { value: "enhanced", label: "Улучшение" },
+                  { value: "anime4k", label: "Anime4K" },
+                  { value: "fsr", label: "FSR" },
+                ]}
+                onChange={onUpscale}
+              />
+            )}
 
             {qualityOptions.length > 1 && (
               <GlassSelect
@@ -315,6 +356,15 @@ export function PlayerControls({
               disabled={subOptions.length === 0}
             />
 
+            {subStyle && onSubStyle && (
+              <SubStyleButton
+                value={subStyle}
+                onChange={onSubStyle}
+                onMenuOpenChange={onMenuOpenChange}
+              />
+            )}
+
+            {!compact && (
             <button
               type="button"
               onClick={onNight}
@@ -331,6 +381,22 @@ export function PlayerControls({
             >
               <MoonStar size={15} className={nightOn ? "fill-current" : undefined} />
             </button>
+            )}
+
+            {onPip && (
+              <button
+                type="button"
+                onClick={onPip}
+                title={pipOn ? "Выйти из мини-плеера" : "Мини-плеер (картинка в картинке)"}
+                aria-label={pipOn ? "Выйти из мини-плеера" : "Мини-плеер"}
+                className={cn(
+                  "grid h-8 w-8 shrink-0 place-items-center rounded-xl transition hover:bg-white/[0.07] hover:text-white active:scale-95",
+                  pipOn ? "bg-white/[0.12] text-white" : "text-white/55",
+                )}
+              >
+                <PictureInPicture2 size={15} />
+              </button>
+            )}
 
             <Button
               size="iconSm"
@@ -344,6 +410,179 @@ export function PlayerControls({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+const SUB_SIZE_OPTIONS: { value: SubStyle["size"]; label: string }[] = [
+  { value: "s", label: "Мелкий" },
+  { value: "m", label: "Обычный" },
+  { value: "l", label: "Крупный" },
+  { value: "xl", label: "Огромный" },
+];
+
+/** Subtitle appearance popover: size, colour, backdrop and sync delay. */
+function SubStyleButton({
+  value,
+  onChange,
+  onMenuOpenChange,
+}: {
+  value: SubStyle;
+  onChange: (patch: Partial<SubStyle>) => void;
+  onMenuOpenChange?: (open: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const notifyRef = useRef(onMenuOpenChange);
+  notifyRef.current = onMenuOpenChange;
+
+  useEffect(() => {
+    notifyRef.current?.(open);
+  }, [open]);
+
+  useEffect(() => {
+    return () => notifyRef.current?.(false);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const segClass = (active: boolean) =>
+    cn(
+      "flex-1 rounded-full px-2 py-1.5 text-center text-[10px] font-medium transition active:scale-[0.96]",
+      active
+        ? "bg-white font-semibold text-ink-950"
+        : "bg-white/[0.06] text-white/55 hover:bg-white/[0.11] hover:text-white",
+    );
+
+  return (
+    <div ref={wrapper} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        title="Оформление субтитров"
+        aria-label="Оформление субтитров"
+        className={cn(
+          "grid h-8 w-8 place-items-center rounded-xl transition hover:bg-white/[0.07] hover:text-white active:scale-95",
+          open ? "bg-white/[0.12] text-white" : "text-white/55",
+        )}
+      >
+        <Captions size={15} />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: 6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.98 }}
+            transition={spring}
+            data-no-toggle
+            className="absolute bottom-full right-0 z-[90] mb-2 max-h-[min(340px,calc(100dvh-110px))] w-[252px] overflow-y-auto rounded-[24px] border border-white/[0.14] bg-[rgba(22,22,28,0.82)] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_24px_60px_-16px_rgba(0,0,0,0.85)] backdrop-blur-2xl backdrop-saturate-150"
+          >
+            <p className="mb-2 text-[9.5px] font-semibold uppercase tracking-[0.18em] text-white/40">
+              Размер
+            </p>
+            <div className="flex gap-1">
+              {SUB_SIZE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => onChange({ size: option.value })}
+                  className={segClass(value.size === option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+
+            <p className="mb-2 mt-3.5 text-[9.5px] font-semibold uppercase tracking-[0.18em] text-white/40">
+              Цвет текста
+            </p>
+            <div className="flex gap-2">
+              {SUB_COLORS.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  title={color}
+                  aria-label={`Цвет субтитров ${color}`}
+                  onClick={() => onChange({ color })}
+                  className={cn(
+                    "h-6 w-6 rounded-full border transition active:scale-90",
+                    value.color === color
+                      ? "border-white shadow-[0_0_0_2px_rgba(255,255,255,0.35)]"
+                      : "border-white/25 hover:scale-110",
+                  )}
+                  style={{ backgroundColor: color }}
+                />
+              ))}
+            </div>
+
+            <p className="mb-2 mt-3.5 text-[9.5px] font-semibold uppercase tracking-[0.18em] text-white/40">
+              Подложка
+            </p>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                onClick={() => onChange({ bg: false })}
+                className={segClass(!value.bg)}
+              >
+                Прозрачная
+              </button>
+              <button
+                type="button"
+                onClick={() => onChange({ bg: true })}
+                className={segClass(value.bg)}
+              >
+                Тёмная
+              </button>
+            </div>
+
+            <p className="mb-2 mt-3.5 text-[9.5px] font-semibold uppercase tracking-[0.18em] text-white/40">
+              Синхронизация
+            </p>
+            <div className="flex items-center justify-between rounded-full border border-white/[0.10] bg-white/[0.05] px-1.5 py-1">
+              <button
+                type="button"
+                aria-label="Субтитры раньше"
+                onClick={() =>
+                  onChange({ delay: Math.max(-2, Math.round((value.delay - 0.5) * 10) / 10) })
+                }
+                className="grid h-7 w-7 place-items-center rounded-full text-white/60 transition hover:bg-white/[0.10] hover:text-white active:scale-90"
+              >
+                <Minus size={13} />
+              </button>
+              <span className="text-[11px] font-medium tabular-nums text-white/80">
+                {value.delay > 0 ? "+" : ""}
+                {value.delay.toFixed(1)} сек
+              </span>
+              <button
+                type="button"
+                aria-label="Субтитры позже"
+                onClick={() =>
+                  onChange({ delay: Math.min(2, Math.round((value.delay + 0.5) * 10) / 10) })
+                }
+                className="grid h-7 w-7 place-items-center rounded-full text-white/60 transition hover:bg-white/[0.10] hover:text-white active:scale-90"
+              >
+                <Plus size={13} />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -566,17 +805,26 @@ export function EpisodePickerMenu({
     };
   }, []);
 
+  // Center the playing episode using ONLY the list scroller. The old
+  // scrollIntoView also scrolled every ancestor (panel + window), which
+  // shoved the whole panel up and clipped the season pills row.
   useEffect(() => {
-    listRef.current
-      ?.querySelector<HTMLElement>('[data-current-episode="true"]')
-      ?.scrollIntoView({ block: "center" });
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>('[data-current-episode="true"]');
+    if (!list || !row) return;
+    const max = Math.max(0, list.scrollHeight - list.clientHeight);
+    list.scrollTop = clamp(
+      row.offsetTop - (list.clientHeight - row.clientHeight) / 2,
+      0,
+      max,
+    );
     // Only on mount — the panel remounts every time it is opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <>
-      <div className="mb-2 flex items-center justify-between gap-2 px-1">
+      <div className="mb-2 flex shrink-0 items-center justify-between gap-2 px-1">
         <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/45">
           Сезон и серия
         </p>
@@ -635,7 +883,7 @@ export function EpisodePickerMenu({
           }
         }}
         className={cn(
-          "no-scrollbar relative -mx-0.5 flex touch-none select-none gap-1.5 overflow-x-auto px-0.5 pb-2.5 pt-0.5",
+          "no-scrollbar relative -mx-0.5 flex shrink-0 touch-none select-none gap-1.5 overflow-x-auto px-0.5 pb-2.5 pt-0.5",
           pillsDragging ? "cursor-grabbing" : "cursor-grab",
         )}
       >
@@ -841,6 +1089,7 @@ export function EpisodePickerButton({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.97 }}
             transition={spring}
+            data-no-toggle
             className="absolute right-0 top-full z-[90] mt-2.5 flex max-h-[min(440px,62vh)] w-[330px] flex-col rounded-[28px] border border-white/[0.14] bg-[rgba(22,22,28,0.68)] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_60px_-16px_rgba(0,0,0,0.8)] backdrop-blur-2xl backdrop-saturate-150"
           >
             <EpisodePickerMenu

@@ -97,6 +97,7 @@ export function GlassSelect({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: direction === "up" ? 4 : -4, scale: 0.98 }}
             transition={spring}
+            data-no-toggle
             className={cn(
               "absolute z-[80] max-h-[300px] w-full min-w-[190px] overflow-y-auto rounded-2xl border border-white/[0.10] bg-ink-950/70 p-1.5 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.85)] backdrop-blur-2xl backdrop-saturate-150",
               direction === "up" ? "bottom-full mb-2" : "top-full mt-2",

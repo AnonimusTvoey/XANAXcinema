@@ -218,6 +218,7 @@ export function PillMascot() {
 
       <motion.button
         type="button"
+        data-tour="mascot"
         aria-label="Пилюля XANAX — маскот"
         title="Пилюля XANAX"
         onClick={onPillClick}
@@ -262,7 +263,7 @@ export function PillMascot() {
   );
 }
 
-function PillCharacter({
+export function PillCharacter({
   winking,
   waving,
   sleeping,

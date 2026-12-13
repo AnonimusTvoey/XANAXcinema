@@ -485,7 +485,7 @@ fn ensure_overlay_window(app: &AppHandle) {
     // an async command): it dispatches creation to the main loop and waits.
     // Calling it on the main thread (sync command / run_on_main_thread
     // closure) deadlocks the main loop.
-    let _ = tauri::WebviewWindowBuilder::new(
+    let mut builder = tauri::WebviewWindowBuilder::new(
         app,
         "player-overlay",
         tauri::WebviewUrl::App("index.html#/player-overlay".into()),
@@ -493,15 +493,22 @@ fn ensure_overlay_window(app: &AppHandle) {
     .title("XANAX Player Controls")
     .transparent(true)
     .decorations(false)
-    .always_on_top(true)
     .skip_taskbar(true)
     .focusable(false)
     .shadow(false)
     .resizable(false)
     .maximizable(false)
     .minimizable(false)
-    .visible(true)
-    .build();
+    .visible(true);
+    // Owned by the main window instead of always-on-top: its z-order
+    // follows the main window, so it never floats above other apps
+    // (browser) intercepting their clicks while the player is behind.
+    if let Ok(hwnd) = hwnd_of_main(app) {
+        builder = builder.parent_raw(windows::Win32::Foundation::HWND(
+            hwnd as *mut std::ffi::c_void,
+        ));
+    }
+    let _ = builder.build();
 }
 
 fn close_overlay_window(app: &AppHandle) {
@@ -766,6 +773,19 @@ impl MpvState {
 
     pub fn set_property_str(&self, name: &str, value: &str) -> Result<()> {
         self.with_instance(|instance| set_property(&instance.fns, instance.handle, name, value))
+    }
+
+    pub fn set_sub_style(&self, size: f64, color: &str, backface: &str, delay: f64) -> Result<()> {
+        self.with_instance(|instance| {
+            let fns = instance.fns;
+            let handle = instance.handle;
+            set_property(&fns, handle, "sub-font-size", &size.to_string())?;
+            set_property(&fns, handle, "sub-color", color)?;
+            set_property(&fns, handle, "sub-backface-color", backface)?;
+            set_property(&fns, handle, "sub-delay", &delay.to_string())?;
+            set_property(&fns, handle, "sub-visibility", "yes")?;
+            Ok(())
+        })
     }
 
     pub fn command(&self, args: &[String]) -> Result<()> {

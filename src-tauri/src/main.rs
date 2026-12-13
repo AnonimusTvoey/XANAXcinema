@@ -152,6 +152,7 @@ fn main() {
             commands::player_stop,
             commands::player_upscale,
             commands::player_night,
+            commands::player_sub_style,
             commands::skip_times,
             commands::health_check,
             commands::cache_size,

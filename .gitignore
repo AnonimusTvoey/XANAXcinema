@@ -16,3 +16,12 @@ dev.log
 Thumbs.db
 .vscode
 .idea
+
+# logs and build artifacts
+*.log
+*.tsbuildinfo
+XANAX Cinema.exe
+XANAX Cinema Setup.exe
+tools/installer/target
+*.WebView2/
+if(!cb)

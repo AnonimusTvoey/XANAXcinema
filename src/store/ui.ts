@@ -8,6 +8,10 @@ interface UIStore {
   setSidebarHovered: (value: boolean) => void;
   searchFocusSignal: number;
   focusSearch: () => void;
+  /** Picture-in-picture mini-player mode: window shrinks to a corner
+      mini player and the app chrome (titlebar/sidebar) hides. */
+  pipMode: boolean;
+  setPipMode: (value: boolean) => void;
 }
 
 export const useUIStore = create<UIStore>((set) => ({
@@ -18,6 +22,8 @@ export const useUIStore = create<UIStore>((set) => ({
   setSidebarHovered: (value) => set({ sidebarHovered: value }),
   searchFocusSignal: 0,
   focusSearch: () => set((state) => ({ searchFocusSignal: state.searchFocusSignal + 1 })),
+  pipMode: false,
+  setPipMode: (value) => set({ pipMode: value }),
 }));
 
 // sidebarHovered drives the hover-expand rail (shared by Sidebar + Titlebar).

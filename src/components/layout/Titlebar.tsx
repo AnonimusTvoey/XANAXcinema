@@ -154,6 +154,7 @@ export function Titlebar() {
 
       <div className="flex min-w-0 flex-1 items-center justify-center">
         <motion.form
+          data-tour="search"
           onSubmit={submit}
           animate={{ width: focused ? 460 : 380 }}
           transition={spring}

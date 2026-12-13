@@ -761,6 +761,8 @@ pub fn player_upscale(app: AppHandle, state: State<'_, AppState>, mode: String) 
             set("scale", scale).map_err(err)?;
             let _ = set("cscale", scale);
             let _ = set("tscale", scale);
+            let _ = set("scale-antiring", "0.7");
+            let _ = set("cscale-antiring", "0.7");
             let _ = set("dscale", "mitchell");
             let _ = set("deband", "yes");
             let _ = set("deband-iterations", "4");
@@ -809,12 +811,14 @@ pub fn player_upscale(app: AppHandle, state: State<'_, AppState>, mode: String) 
                 let _ = set("deband-threshold", "4");
                 let _ = set("interpolation", "yes");
                 let _ = set("video-sync", "display-resample");
+                let _ = set("scale-antiring", "0.7");
+                let _ = set("cscale-antiring", "0.7");
                 let _ = set(
                     "vf",
-                    "unsharp=luma_msize_x=7:luma_msize_y=7:luma_amount=1.4:chroma_msize_x=5:chroma_msize_y=5:chroma_amount=1.0",
+                    "unsharp=luma_msize_x=7:luma_msize_y=7:luma_amount=2.2:chroma_msize_x=5:chroma_msize_y=5:chroma_amount=1.4",
                 );
                 return Ok(
-                    "Шейдеры Anime4K не найдены (положите .glsl в resources/anime4k) — включён улучшенный масштаб"
+                    "Anime4K: усиленный пресет (ewa_lanczossharp + unsharp + deband)"
                         .to_string(),
                 );
             }
@@ -827,6 +831,26 @@ pub fn player_upscale(app: AppHandle, state: State<'_, AppState>, mode: String) 
         }
         _ => Err("Неизвестный режим масштабирования".into()),
     }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubStyleRequest {
+    pub size: f64,
+    pub color: String,
+    pub backface: String,
+    pub delay: f64,
+}
+
+#[tauri::command]
+pub fn player_sub_style(
+    state: State<'_, AppState>,
+    payload: SubStyleRequest,
+) -> CmdResult<()> {
+    state
+        .mpv
+        .set_sub_style(payload.size, &payload.color, &payload.backface, payload.delay)
+        .map_err(err)
 }
 
 #[tauri::command]

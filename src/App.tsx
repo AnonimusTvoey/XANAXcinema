@@ -7,6 +7,7 @@ import { PlayerOverlayDock } from "./components/player/PlayerOverlayDock";
 import { api } from "./lib/api";
 import { spring } from "./lib/utils";
 import logoUrl from "./assets/logo.png";
+import { OnboardingTour } from "./components/ui/OnboardingTour";
 import { PillMascot } from "./components/ui/PillMascot";
 import { ToastViewport } from "./components/ui/Toast";
 import { SettingsProvider, useSettings } from "./store/settings";
@@ -22,8 +23,9 @@ export default function App() {
 }
 
 function AppContent() {
-  const { ready, getBool } = useSettings();
+  const { ready, getBool, update } = useSettings();
   const location = useLocation();
+  const [tourDone, setTourDone] = useState(false);
   // Splash shows for a minimum beat even after settings are ready, so the
   // launch animation reads as a deliberate Apple-style intro, then fades.
   const [splashMinDone, setSplashMinDone] = useState(false);
@@ -34,6 +36,9 @@ function AppContent() {
   }, []);
 
   const showSplash = !ready || !splashMinDone;
+  // First-launch tour (Apple-style spotlights), once per user.
+  const showTour =
+    ready && splashMinDone && !tourDone && !getBool("onboarded", false);
 
   // Clean up a stale native surface left by a previous frontend session
   // (e.g. after a webview reload): otherwise its black surface covers the UI.
@@ -57,6 +62,14 @@ function AppContent() {
         <PlayerOverlay />
         <ToastViewport />
         <AnimatePresence>{showSplash && <Splash />}</AnimatePresence>
+        {showTour && (
+          <OnboardingTour
+            onDone={() => {
+              setTourDone(true);
+              void update("onboarded", "true").catch(() => undefined);
+            }}
+          />
+        )}
       </MotionConfig>
     </>
   );
