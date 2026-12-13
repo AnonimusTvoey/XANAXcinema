@@ -3,6 +3,7 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import {
   getAllWindows,
   getCurrentWindow,
+  PhysicalPosition,
   PhysicalSize,
 } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
@@ -130,12 +131,12 @@ export function PlayerOverlayDock() {
     }
   }, []);
 
-  const poke = () => {
+  const poke = (showWindow = false) => {
     setHover(true);
-    // Only re-show when the watchdog actually hid this window. Calling
-    // show() on every mousemove was an IPC per pointer event — visible
-    // as lag/flicker while dragging the window around.
-    if (watchdogHidden.current) {
+    // Re-show only on a main-window wake poke (throttled 300ms there) or
+    // when the watchdog hid us. Local mousemove pokes never call show():
+    // that was an IPC per pointer event — visible lag while dragging.
+    if (showWindow || watchdogHidden.current) {
       watchdogHidden.current = false;
       void getCurrentWindow()
         .show()
@@ -160,10 +161,13 @@ export function PlayerOverlayDock() {
         const self = getCurrentWindow();
         const syncSelf = async () => {
           try {
-            // Child window: origin is always client (0,0) and the OS
-            // carries it on parent moves — only the size can drift, and
-            // Rust already mirrors it on resize; this is a safety net.
-            const size = await main.innerSize();
+            // Rust glues this window on every main move/resize; this is a
+            // resize-only safety net in screen coordinates.
+            const [pos, size] = await Promise.all([
+              main.innerPosition(),
+              main.innerSize(),
+            ]);
+            await self.setPosition(new PhysicalPosition(pos.x, pos.y));
             await self.setSize(new PhysicalSize(size.width, size.height));
           } catch {
             /* best-effort */
@@ -176,8 +180,8 @@ export function PlayerOverlayDock() {
           window.setTimeout(() => void syncSelf(), 1800),
         );
         if (disposed) return;
-        // Child window follows the parent on moves by itself — only
-        // resizes need re-syncing its size.
+        // Moves are glued by Rust synchronously; only resizes need this
+        // safety-net re-sync.
         unlisteners.push(await main.onResized(() => void syncSelf()));
       } catch {
         /* best-effort */
@@ -210,7 +214,7 @@ export function PlayerOverlayDock() {
               .catch(() => undefined);
           }
         }),
-        listen("dock://poke", () => poke()),
+        listen("dock://poke", () => poke(true)),
         listen("dock://closed", () => {
           // Player session ended: close this window definitively instead
           // of lingering over the title page with stale controls.
@@ -411,7 +415,7 @@ export function PlayerOverlayDock() {
         "relative flex h-full w-full flex-col justify-between bg-transparent",
         !visible && "cursor-none",
       )}
-      onMouseMove={poke}
+      onMouseMove={() => poke()}
       onMouseLeave={() => setHover(false)}
       onClickCapture={(event) => {
         const el = (event.target as HTMLElement).closest(

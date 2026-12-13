@@ -354,6 +354,14 @@ export function Details() {
         eneyida: 80,
         uakino: 80,
         kodik: 30,
+        hdrezka: 70,
+        gidonline: 60,
+        moviesjoy: 10,
+        tubi: 0,
+        jfftheater: 10,
+        // CineBeta match is synthesized from the TMDB id (VidLink SPA
+        // player, often no direct stream) — keep it as a last resort.
+        cinebeta: -40,
         torrserver: 20,
         // VidSrc embed URLs are synthetic (title/year copied from the query)
         // and usually gated — never let them outrank a real catalogue hit.

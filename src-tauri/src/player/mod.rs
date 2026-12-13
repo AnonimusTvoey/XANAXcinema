@@ -10,8 +10,9 @@ use libloading::Library;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
-use windows_sys::Win32::Foundation::{GetLastError, HWND, RECT};
+use windows_sys::Win32::Foundation::{GetLastError, HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, GetClientRect, IsWindowVisible, SetWindowPos, ShowWindow,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, WS_CHILD, WS_CLIPSIBLINGS,
@@ -519,11 +520,15 @@ fn overlay_hwnd(app: &AppHandle) -> Option<HWND> {
     }
 }
 
-/// Size/raise the dock child window to exactly the main window's client
-/// rect. Must run on the main thread (window events and `on_main`
-/// closures both qualify). Direct Win32 calls keep this synchronous —
-/// no IPC round-trip, so the dock cannot lag behind during resizes.
-/// Moves need nothing: as a WS_CHILD window it is carried by the parent.
+const HWND_TOPMOST: HWND = -1isize as HWND;
+
+/// Glue the (top-level, transparent) dock window exactly over the main
+/// window's client rect in screen coordinates. Must run on the main
+/// thread (window events and `on_main` closures both qualify). Direct
+/// Win32 calls keep this synchronous with the move/resize message —
+/// no JS IPC round-trip, so the dock cannot lag behind while dragging.
+/// Top-level (not WS_CHILD) is deliberate: transparent WebView2 child
+/// windows paint opaque black over the video.
 pub fn sync_overlay_to_client(app: &AppHandle) {
     let Some(hwnd) = overlay_hwnd(app) else {
         return;
@@ -550,11 +555,15 @@ pub fn sync_overlay_to_client(app: &AppHandle) {
         if width <= 0 || height <= 0 {
             return;
         }
+        let mut origin = POINT { x: 0, y: 0 };
+        if ClientToScreen(parent, &mut origin) == 0 {
+            return;
+        }
         SetWindowPos(
             hwnd,
-            std::ptr::null_mut(), // HWND_TOP: stay above the mpv surface sibling
-            0,
-            0,
+            HWND_TOPMOST,
+            origin.x,
+            origin.y,
             width,
             height,
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
@@ -562,11 +571,41 @@ pub fn sync_overlay_to_client(app: &AppHandle) {
     }
 }
 
-/// Transparent child window hosting the player dock above the native mpv
-/// surface (the webview itself sits below the mpv child HWND, so an
-/// in-page overlay over the video would be invisible). As a child of the
-/// main window it moves and z-orders together with it — dragging the
-/// window can never leave the dock behind.
+/// Show the dock window if a player session created one (tray restore,
+/// focus regain), then glue it over the client area.
+pub fn show_overlay_if_exists(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("player-overlay") {
+        let _ = window.show();
+    }
+    sync_overlay_to_client(app);
+}
+
+/// Hide the dock window without destroying it (tray hide, minimize,
+/// focus loss to another app). Direct Win32 — safe on the main thread.
+pub fn hide_overlay(app: &AppHandle) {
+    if let Some(hwnd) = overlay_hwnd(app) {
+        unsafe {
+            ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+}
+
+/// `hide_overlay` callable from any thread: hops to the main thread when
+/// needed (used by the delayed focus-loss check in `main.rs`).
+pub fn hide_overlay_via_main(app: &AppHandle) {
+    let app2 = app.clone();
+    let _ = on_main(app, move || {
+        hide_overlay(&app2);
+        Ok(())
+    });
+}
+
+/// Transparent always-on-top window hosting the player dock above the
+/// native mpv surface (the webview itself sits below the mpv child HWND,
+/// so an in-page overlay over the video would be invisible). It is glued
+/// to the main window's client rect synchronously in Rust on every
+/// move/resize (see `sync_overlay_to_client`), so it cannot lag behind
+/// during drags — unlike the old JS IPC sync.
 fn ensure_overlay_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("player-overlay") {
         let _ = window.show();
@@ -581,7 +620,7 @@ fn ensure_overlay_window(app: &AppHandle) {
     // an async command): it dispatches creation to the main loop and waits.
     // Calling it on the main thread (sync command / run_on_main_thread
     // closure) deadlocks the main loop.
-    let mut builder = tauri::WebviewWindowBuilder::new(
+    let builder = tauri::WebviewWindowBuilder::new(
         app,
         "player-overlay",
         tauri::WebviewUrl::App("index.html#/player-overlay".into()),
@@ -589,6 +628,7 @@ fn ensure_overlay_window(app: &AppHandle) {
     .title("XANAX Player Controls")
     .transparent(true)
     .decorations(false)
+    .always_on_top(true)
     .skip_taskbar(true)
     .focusable(false)
     .shadow(false)
@@ -596,14 +636,6 @@ fn ensure_overlay_window(app: &AppHandle) {
     .maximizable(false)
     .minimizable(false)
     .visible(true);
-    // Child of the main window: it moves/resizes WITH the parent
-    // natively (no sync lag while dragging), inherits the parent's
-    // z-order vs other apps, and is positioned in client coordinates.
-    if let Ok(hwnd) = hwnd_of_main(app) {
-        builder = builder.parent_raw(windows::Win32::Foundation::HWND(
-            hwnd as *mut std::ffi::c_void,
-        ));
-    }
     if builder.build().is_ok() {
         let app2 = app.clone();
         let _ = on_main(app, move || {

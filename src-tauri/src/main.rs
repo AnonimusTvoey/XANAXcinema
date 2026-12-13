@@ -52,8 +52,10 @@ fn main() {
                             let _ = window.unminimize();
                             let _ = window.set_focus();
                         }
+                        player::show_overlay_if_exists(app);
                     }
                     "hide" => {
+                        player::hide_overlay(app);
                         if let Some(window) = app.get_webview_window("main") {
                             let _ = window.hide();
                         }
@@ -80,6 +82,7 @@ fn main() {
                             let _ = window.unminimize();
                             let _ = window.set_focus();
                         }
+                        player::show_overlay_if_exists(app);
                     }
                 });
 
@@ -91,12 +94,42 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Player dock is a child window of main: resizes are mirrored
-            // here on the main thread synchronously (no JS IPC lag). Moves
-            // need nothing — the child is carried by the parent natively.
+            // The dock is a top-level transparent window glued over the
+            // main client rect. Glue it synchronously on the main thread
+            // for every move/resize (direct Win32, no JS IPC lag), and
+            // hide it whenever the main window itself leaves the screen
+            // (minimize / focus loss to another app) so it can never
+            // float over other applications.
             if window.label() == "main" {
-                if let WindowEvent::Resized(_) = event {
-                    player::sync_overlay_to_client(window.app_handle());
+                match event {
+                    WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
+                        player::sync_overlay_to_client(window.app_handle());
+                    }
+                    // (No Minimized event in Tauri 2: minimizing fires
+                    // Focused(false) and the delayed check hides the dock;
+                    // restoring fires Focused(true) which shows it again.)
+                    WindowEvent::Focused(false) => {
+                        let app = window.app_handle().clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(150));
+                            let main_focused = app
+                                .get_webview_window("main")
+                                .map(|w| w.is_focused().unwrap_or(false))
+                                .unwrap_or(false);
+                            let overlay_focused = app
+                                .get_webview_window("player-overlay")
+                                .map(|w| w.is_focused().unwrap_or(false))
+                                .unwrap_or(false);
+                            if !main_focused && !overlay_focused {
+                                let app2 = app.clone();
+                                player::hide_overlay_via_main(&app2);
+                            }
+                        });
+                    }
+                    WindowEvent::Focused(true) => {
+                        player::show_overlay_if_exists(window.app_handle());
+                    }
+                    _ => {}
                 }
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -104,6 +137,7 @@ fn main() {
                 let to_tray = state.bool_setting("close_to_tray", true);
                 if to_tray && !state.quitting.load(Ordering::SeqCst) {
                     api.prevent_close();
+                    player::hide_overlay(window.app_handle());
                     let _ = window.hide();
                 }
             }

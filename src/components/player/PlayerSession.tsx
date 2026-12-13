@@ -108,6 +108,9 @@ interface ControlState {
   subId: number | null;
   hwdec: string | null;
   ready: boolean;
+  /** Coded video size — drives the PiP aspect lock. */
+  videoWidth: number;
+  videoHeight: number;
 }
 
 function hostBounds(element: HTMLElement | null) {
@@ -146,6 +149,8 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     subId: null,
     hwdec: null,
     ready: false,
+    videoWidth: 0,
+    videoHeight: 0,
   });
   const controlRef = useRef(control);
   const update = useCallback((patch: Partial<ControlState>) => {
@@ -190,6 +195,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const [pipOn, setPipOn] = useState(() => useUIStore.getState().pipMode);
   const pipOnRef = useRef(pipOn);
   pipOnRef.current = pipOn;
+  /** Current video aspect (w/h), 0 while unknown — PiP is locked to it. */
+  const videoAspectRef = useRef(0);
+  videoAspectRef.current =
+    control.videoWidth > 0 && control.videoHeight > 0
+      ? control.videoWidth / control.videoHeight
+      : 0;
   const [subStyle, setSubStyle] = useState<SubStyle>(() => {
     const defaults: SubStyle = { size: "m", color: "#FFFFFF", bg: true, delay: 0 };
     try {
@@ -214,6 +225,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const windowRectRef = useRef<{ x: number; y: number; width: number; height: number } | null>(
     null,
   );
+  /** Main window focus mirror: cursor-wake pokes to the dock are gated on
+      it, so mouse movement over OTHER apps never summons the controls. */
+  const mainFocusedRef = useRef(true);
   const controlsVisibleRef = useRef(true);
   const dockRef = useRef<HTMLDivElement>(null);
   const hoverRef = useRef(true);
@@ -290,7 +304,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     // already moving, a transition-only poke would never re-fire and
     // the controls would stay gone until a taskbar click (focus gain).
     const now = Date.now();
-    if (now - lastPokeEmit.current > 300) {
+    if (mainFocusedRef.current && now - lastPokeEmit.current > 300) {
       lastPokeEmit.current = now;
       void emitTo("player-overlay", "dock://poke", {}).catch(() => undefined);
     }
@@ -727,6 +741,8 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           subId: snapshot.subId ?? null,
           hwdec: snapshot.hwdec ?? null,
           ready: snapshot.ready,
+          videoWidth: snapshot.videoWidth ?? 0,
+          videoHeight: snapshot.videoHeight ?? 0,
         });
         // A freshly loaded custom subtitle track wins over auto-select:
         // pick the newly appended track, not whichever came first.
@@ -1032,12 +1048,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         const overlay = await WebviewWindow.getByLabel("player-overlay");
         if (!overlay || disposed) return;
         const win = getCurrentWindow();
-        // The dock is a CHILD window of main: the OS carries it during
-        // drags and z-orders it with the parent, so moving must never
-        // trigger position/size IPC from here (that round-trip is what
-        // made the pieces chase the window). Rust mirrors the size on
-        // every resize event synchronously; this JS sync is only a
-        // safety net for fullscreen transitions, size-only, no show().
+        // The dock is a top-level transparent window (WS_CHILD WebView2
+        // painted opaque black — tried and reverted). Rust glues it over
+        // the client rect synchronously on every Moved/Resized event;
+        // this JS sync is only a resize safety net for fullscreen
+        // settle, and moves only refresh the cursor-wake rect. No IPC
+        // storm on either path.
         const updateRect = async () => {
           const [pos, size] = await Promise.all([win.innerPosition(), win.innerSize()]);
           windowRectRef.current = {
@@ -1046,12 +1062,13 @@ export function PlayerSession({ playback }: { playback: Playback }) {
             width: size.width,
             height: size.height,
           };
-          return size;
+          return { pos, size };
         };
         const sync = async () => {
           try {
-            const size = await updateRect();
+            const { pos, size } = await updateRect();
             if (disposed) return;
+            await overlay.setPosition(new PhysicalPosition(pos.x, pos.y));
             await overlay.setSize(new PhysicalSize(size.width, size.height));
           } catch {
             /* best-effort */
@@ -1074,6 +1091,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           }),
         );
         unlisteners.push(await win.onResized(queueSync));
+        unlisteners.push(
+          await win.onFocusChanged(({ payload: focused }) => {
+            mainFocusedRef.current = focused;
+          }),
+        );
       } catch {
         /* overlay window may not exist yet */
       }
@@ -1111,6 +1133,8 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       subTracks: [],
       audioId: null,
       subId: null,
+      videoWidth: 0,
+      videoHeight: 0,
     });
 
     const url = playback.stream.url;
@@ -1166,7 +1190,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       if (start > 0 && duration > 0 && start < duration - 3) {
         video.currentTime = start;
       }
-      update({ duration, ready: true, buffering: false, paused: video.paused });
+      update({
+        duration,
+        ready: true,
+        buffering: false,
+        paused: video.paused,
+        videoWidth: video.videoWidth || 0,
+        videoHeight: video.videoHeight || 0,
+      });
       void video.play().catch(() => update({ paused: true, buffering: false }));
     };
 
@@ -1863,13 +1894,20 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           maximized,
         };
         if (maximized) await win.unmaximize();
-        await win.setMinSize(new LogicalSize(320, 210));
-        await win.setSize(new LogicalSize(560, 330));
+        await win.setMinSize(new LogicalSize(320, 180));
+        // PiP size follows the VIDEO aspect, not a fixed rectangle: a
+        // 2.39:1 film gets a wide short window, 4:3 gets a taller one.
+        // Fallback 16:9 while the stream has not reported its size yet;
+        // the aspect-lock effect below re-snaps once it does.
+        const aspect = videoAspectRef.current || 16 / 9;
+        const pipW = 560;
+        const pipH = Math.round(clamp(pipW / aspect, 200, 560));
+        await win.setSize(new LogicalSize(pipW, pipH));
         const monitor = await currentMonitor().catch(() => null);
         if (monitor) {
           const scale = await win.scaleFactor().catch(() => 1);
-          const w = Math.round(560 * scale);
-          const h = Math.round(330 * scale);
+          const w = Math.round(pipW * scale);
+          const h = Math.round(pipH * scale);
           await win.setPosition(
             new PhysicalPosition(
               monitor.position.x + monitor.size.width - w - 18,
@@ -1891,6 +1929,55 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       toast("Не удалось переключить мини-плеер", "error", String(error));
     }
   }, [pipOn, toggleFullscreen]);
+
+  /* PiP aspect lock: the mini window always matches the video aspect.
+     Entering PiP (or a new stream reporting a different coded size)
+     snaps the window; manual edge drags are corrected back to the
+     aspect within a frame or two instead of free-stretching. */
+  useEffect(() => {
+    if (!pipOn || !isTauri()) return;
+    const aspect =
+      control.videoWidth > 0 && control.videoHeight > 0
+        ? control.videoWidth / control.videoHeight
+        : 0;
+    if (!aspect) return;
+    let disposed = false;
+    let timer: number | null = null;
+    const win = getCurrentWindow();
+    const snap = async () => {
+      try {
+        const size = await win.innerSize();
+        if (disposed) return;
+        const scale = await win.scaleFactor().catch(() => 1);
+        if (disposed) return;
+        const logicalW = size.width / scale;
+        const logicalH = size.height / scale;
+        const targetH = clamp(logicalW / aspect, 180, 1200);
+        if (Math.abs(targetH - logicalH) > 2) {
+          await win.setSize(new LogicalSize(Math.round(logicalW), Math.round(targetH)));
+        }
+      } catch {
+        /* window may be transitioning */
+      }
+    };
+    void snap();
+    let unlisten: (() => void) | undefined;
+    void win
+      .onResized(() => {
+        if (timer) window.clearTimeout(timer);
+        timer = window.setTimeout(() => void snap(), 50);
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      if (timer) window.clearTimeout(timer);
+      unlisten?.();
+    };
+  }, [pipOn, control.videoWidth, control.videoHeight]);
 
   /* -------------------------------------------------------------- autoplay */
   const autoplayNext = settings.getBool("autoplay_next", true);

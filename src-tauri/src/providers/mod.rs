@@ -1,4 +1,5 @@
 pub mod eneyida;
+pub mod extra;
 pub mod kodik;
 pub mod torrserv;
 pub mod torrentsearch;
@@ -188,6 +189,12 @@ impl ProviderRegistry {
                 Arc::new(uakino::Uakino),
                 Arc::new(eneyida::Eneyida),
                 Arc::new(kodik::Kodik),
+                Arc::new(extra::HdRezka),
+                Arc::new(extra::GidOnline),
+                Arc::new(extra::MoviesJoy),
+                Arc::new(extra::Tubi),
+                Arc::new(extra::JffTheater),
+                Arc::new(extra::CineBeta),
                 Arc::new(vidsrc::Vidsrc),
                 Arc::new(torrserv::TorrServerProvider),
                 Arc::new(torrentsearch::TorrentSearchProvider),
