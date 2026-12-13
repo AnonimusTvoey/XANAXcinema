@@ -211,6 +211,7 @@ export interface ProgressEntry {
   poster?: string | null;
   backdrop?: string | null;
   episodeTitle?: string | null;
+  voice?: string | null;
   updatedAt: string;
 }
 
@@ -225,6 +226,7 @@ export interface ProgressInput {
   poster?: string | null;
   backdrop?: string | null;
   episodeTitle?: string | null;
+  voice?: string | null;
 }
 
 export interface TorrentFile {

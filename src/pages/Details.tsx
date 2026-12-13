@@ -195,6 +195,10 @@ export function Details() {
   const [streamError, setStreamError] = useState<string | null>(null);
   // Sources live in a corner dropdown panel, not in the page flow.
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  // Sequence guards: rapid episode/voice switching must not let a slow
+  // earlier response overwrite the newest search/streams state.
+  const searchSeq = useRef(0);
+  const streamsSeq = useRef(0);
   const [sourcesAnchor, setSourcesAnchor] = useState<{ top: number; right: number } | null>(
     null,
   );
@@ -375,6 +379,7 @@ export function Details() {
         setSourceError("Поиск источников доступен только в настольном приложении.");
         return null;
       }
+      const seq = ++searchSeq.current;
       setSearching(true);
       setSourceError(null);
       setStatuses(null);
@@ -394,6 +399,7 @@ export function Details() {
           season: isTv ? seasonArg : undefined,
           episode: isTv ? episodeArg : undefined,
         });
+        if (seq !== searchSeq.current) return list;
         setStatuses(list);
         const matches = list.reduce((total, status) => total + status.matches.length, 0);
         if (matches === 0) {
@@ -405,10 +411,12 @@ export function Details() {
         }
         return list;
       } catch (error) {
-        setSourceError(String(error));
-        toast("Не удалось выполнить поиск", "error", String(error));
+        if (seq === searchSeq.current) {
+          setSourceError(String(error));
+          toast("Не удалось выполнить поиск", "error", String(error));
+        }
       } finally {
-        setSearching(false);
+        if (seq === searchSeq.current) setSearching(false);
       }
     },
     [data, type, isTv, effectiveSeason, effectiveEpisode],
@@ -422,25 +430,30 @@ export function Details() {
       s = effectiveSeason,
       e = effectiveEpisode,
     ): Promise<StreamLink[]> => {
+      const seq = ++streamsSeq.current;
       setSelectedTranslation(translation);
       setStreams([]);
       setStreamError(null);
       setStreamsLoading(true);
       try {
         const unique = await fetchStreams(providerId, translation.url || match.url, s, e);
-        setStreams(unique);
-        if (unique.length === 0) {
-          const message = "Источник не вернул ни одного потока.";
-          setStreamError(message);
-          toast("Пустой ответ источника", "error", message);
+        if (seq === streamsSeq.current) {
+          setStreams(unique);
+          if (unique.length === 0) {
+            const message = "Источник не вернул ни одного потока.";
+            setStreamError(message);
+            toast("Пустой ответ источника", "error", message);
+          }
         }
         return unique;
       } catch (error) {
-        setStreamError(String(error));
-        toast("Не удалось получить поток", "error", String(error));
+        if (seq === streamsSeq.current) {
+          setStreamError(String(error));
+          toast("Не удалось получить поток", "error", String(error));
+        }
         return [];
       } finally {
-        setStreamsLoading(false);
+        if (seq === streamsSeq.current) setStreamsLoading(false);
       }
     },
     [effectiveSeason, effectiveEpisode, isTv, fetchStreams],
@@ -752,7 +765,11 @@ export function Details() {
       try {
         const trs = await api.providerTranslations(best.status.provider, best.match.url);
         setTranslations(trs);
-        const tr = pickTranslation(trs);
+        // Resume with the dub the user actually watched last time.
+        const storedVoice = latestProgress?.voice;
+        const tr =
+          (storedVoice ? trs.find((t) => t.name === storedVoice) : undefined) ??
+          pickTranslation(trs);
         if (!tr) continue;
         const fetched = await loadStreams(best.status.provider, best.match, tr, s, e);
         if (!fetched.length) continue;

@@ -55,6 +55,11 @@ type HudInput =
   | { kind: "volume"; level: number; muted: boolean }
   | { kind: "play" | "pause" };
 
+/** Only steal window focus on the very first native load of the app
+    lifetime — auto-advancing an episode while the user works on a
+    second monitor must never yank focus back. */
+let didAutoFocusWindow = false;
+
 /** Window bounds to restore after PiP. Module-level so it survives the
     PlayerSession remount that happens on episode change. */
 let pipRestore: {
@@ -412,6 +417,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         poster: active.media.poster ?? null,
         backdrop: active.media.backdrop ?? null,
         episodeTitle: active.episodeTitle ?? null,
+        voice: active.stream.voice ?? null,
       });
     } catch {
       /* progress persistence must never interrupt playback */
@@ -545,10 +551,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           })
           .catch(() => undefined);
         // Keyboard shortcuts live on the main window: make sure the
-        // webview (not the mpv surface / dock) holds focus after load.
-        void getCurrentWindow()
-          .setFocus()
-          .catch(() => undefined);
+        // webview (not the mpv surface / dock) holds focus after load —
+        // but only the first time, never on episode auto-advance.
+        if (!didAutoFocusWindow) {
+          didAutoFocusWindow = true;
+          void getCurrentWindow()
+            .setFocus()
+            .catch(() => undefined);
+        }
         update({ paused: false, buffering: true });
       } catch (error) {
         if (!active) return;
@@ -692,8 +702,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   useEffect(() => {
     if (engine !== "native") return;
     const skipNow = skipIntervals.find(
-      (interval) => control.time >= interval.start && control.time <= interval.end,
+      (interval) => control.time >= interval.start - 2 && control.time <= interval.end,
     );
+    const fallbackSkip =
+      !skipNow &&
+      !!playback.episode &&
+      control.duration > 600 &&
+      control.time >= 2 &&
+      control.time <= 270;
     void emitTo("player-overlay", "dock://state", {
       time: control.time,
       duration: control.duration,
@@ -716,8 +732,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       fullscreen,
       upscaleValue: upscaleMode,
       nightOn,
-      bannerKind: ended ? "ended" : skipNow ? "skip" : null,
-      bannerLabel: skipNow ? (skipNow.kind === "ed" ? "Эндинг" : "Опенинг") : undefined,
+      bannerKind: ended ? "ended" : skipNow || fallbackSkip ? "skip" : null,
+      bannerLabel: skipNow
+        ? skipNow.kind === "ed"
+          ? "Эндинг"
+          : "Опенинг"
+        : fallbackSkip
+          ? "Начало"
+          : undefined,
       endedTitle: playback.episodeTitle || playback.media.title,
       countdown,
       advancing,
@@ -773,11 +795,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
             skip(num);
             break;
           case "skip": {
-            const iv = skipIntervalsRef.current.find(
-              (interval) =>
-                controlRef.current.time >= interval.start && controlRef.current.time <= interval.end,
-            );
-            if (iv) seek(iv.end + 0.5);
+            skipIntro();
             break;
           }
           case "volume":
@@ -1163,6 +1181,32 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     return () => window.clearInterval(timer);
   }, [persistProgress]);
 
+  // Closing the app window mid-playback must flush progress first —
+  // the unmount cleanup does not run on process exit.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    void (async () => {
+      try {
+        const fn = await getCurrentWindow().onCloseRequested(async (event) => {
+          event.preventDefault();
+          await persistProgress(true);
+          bumpProgress();
+          void api.appQuit().catch(() => undefined);
+        });
+        if (disposed) fn();
+        else unlisten = fn;
+      } catch {
+        /* best-effort */
+      }
+    })();
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [persistProgress, bumpProgress]);
+
   /* ---------------------------------------------------------------- on exit */
   useEffect(() => {
     return () => {
@@ -1252,6 +1296,24 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     },
     [seek, flashHud],
   );
+
+  /** Skip to the end of the detected intro/outro; for live-action series
+      without AniSkip/chapter data, fall back to +60s within the first
+      4.5 minutes (typical post-teaser intro zone) per press. */
+  const skipIntro = useCallback(() => {
+    const timeNow = controlRef.current.time;
+    const dur = controlRef.current.duration;
+    const interval = skipIntervalsRef.current.find(
+      (item) => timeNow >= item.start - 2 && timeNow <= item.end,
+    );
+    if (interval) {
+      seek(interval.end + 0.5);
+      return;
+    }
+    if (playbackRef.current.episode && dur > 600 && timeNow <= 270) {
+      seek(Math.min(timeNow + 60, Math.max(0, dur - 10)));
+    }
+  }, [seek]);
 
   const setVolume = useCallback(
     (value: number) => {
@@ -1742,15 +1804,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
             toggle();
           }
           break;
-        case "s": {
-          const interval = skipIntervalsRef.current.find(
-            (item) =>
-              controlRef.current.time >= item.start &&
-              controlRef.current.time <= item.end,
-          );
-          if (interval) seek(interval.end + 0.5);
+        case "s":
+          skipIntro();
           break;
-        }
         case "Escape":
           if (pipOnRef.current) void togglePip();
           else if (fullscreenRef.current) void toggleFullscreen();
@@ -1762,7 +1818,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, skip, setVolume, toggleMute, toggleFullscreen, togglePip, flashHud, seek, advance, close, canNext]);
+  }, [toggle, skip, skipIntro, setVolume, toggleMute, toggleFullscreen, togglePip, flashHud, seek, advance, close, canNext]);
 
   /* ------------------------------------------------------------------- view */
   const qualityOptions = useMemo(() => {
@@ -1827,24 +1883,38 @@ export function PlayerSession({ playback }: { playback: Playback }) {
 
   const currentSkip = !ended
     ? skipIntervals.find(
-        (interval) => control.time >= interval.start && control.time <= interval.end,
+        (interval) => control.time >= interval.start - 2 && control.time <= interval.end,
       )
     : undefined;
 
+  // Fallback for series without AniSkip/chapter data (live-action):
+  // offer a +60s skip during the typical post-teaser intro window.
+  const fallbackSkipActive =
+    !currentSkip &&
+    !!playback.episode &&
+    control.duration > 600 &&
+    control.time >= 2 &&
+    control.time <= 270;
+
   // Netflix-style big skip pill, floating above the controls (web engine;
   // the native dock renders its own version from dock state).
-  const skipButton = currentSkip ? (
+  const skipButton = currentSkip || fallbackSkipActive ? (
     <motion.button
       type="button"
       initial={{ opacity: 0, x: 18 }}
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 12 }}
       transition={spring}
-      onClick={() => seek(currentSkip.end + 0.5)}
+      onClick={() => skipIntro()}
       className="absolute bottom-[124px] right-5 z-30 flex items-center gap-2 rounded-full border border-white/25 bg-white/[0.12] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_16px_40px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl backdrop-saturate-150 transition hover:bg-white/[0.20] active:scale-[0.97]"
     >
       <SkipForward size={15} />
-      Пропустить {currentSkip.kind === "ed" ? "эндинг" : "интро"}
+      Пропустить{" "}
+      {currentSkip
+        ? currentSkip.kind === "ed"
+          ? "эндинг"
+          : "интро"
+        : "начало"}
     </motion.button>
   ) : null;
 

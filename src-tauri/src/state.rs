@@ -199,7 +199,7 @@ pub fn default_settings() -> Vec<(&'static str, &'static str)> {
         ("provider_uakino", "true"),
         ("provider_eneyida", "true"),
         ("provider_kodik", "true"),
-        ("provider_vidsrc", "true"),
+        ("provider_vidsrc", "false"),
         ("provider_torrserver", "true"),
         ("provider_torrentsearch", "true"),
         ("torrent_stream_url", "http://127.0.0.1:8091"),

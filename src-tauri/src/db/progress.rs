@@ -16,6 +16,7 @@ pub struct ProgressEntry {
     pub poster: Option<String>,
     pub backdrop: Option<String>,
     pub episode_title: Option<String>,
+    pub voice: Option<String>,
     pub updated_at: String,
 }
 
@@ -34,14 +35,16 @@ pub struct ProgressInput {
     pub poster: Option<String>,
     pub backdrop: Option<String>,
     pub episode_title: Option<String>,
+    #[serde(default)]
+    pub voice: Option<String>,
 }
 
 pub async fn upsert(pool: &SqlitePool, input: &ProgressInput) -> Result<()> {
     let now = Utc::now().to_rfc3339();
     sqlx::query(
         "INSERT INTO progress
-            (tmdb_id, media_type, season, episode, position, duration, title, poster, backdrop, episode_title, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (tmdb_id, media_type, season, episode, position, duration, title, poster, backdrop, episode_title, voice, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(tmdb_id, media_type, season, episode) DO UPDATE SET
             position = excluded.position,
             duration = excluded.duration,
@@ -49,6 +52,7 @@ pub async fn upsert(pool: &SqlitePool, input: &ProgressInput) -> Result<()> {
             poster = excluded.poster,
             backdrop = excluded.backdrop,
             episode_title = excluded.episode_title,
+            voice = COALESCE(excluded.voice, progress.voice),
             updated_at = excluded.updated_at",
     )
     .bind(input.tmdb_id)
@@ -61,6 +65,7 @@ pub async fn upsert(pool: &SqlitePool, input: &ProgressInput) -> Result<()> {
     .bind(&input.poster)
     .bind(&input.backdrop)
     .bind(&input.episode_title)
+    .bind(&input.voice)
     .bind(&now)
     .execute(pool)
     .await?;

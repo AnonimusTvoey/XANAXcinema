@@ -88,14 +88,23 @@ const fallbackProviders = [
     id: "vidsrc",
     name: "VidSrc",
     accent: "#f472b6",
-    description: "Оригинальная английская дорожка и субтитры.",
-    enabled: true,
+    description:
+      "Оригинальная английская дорожка и субтитры. Часто требует браузерную проверку (Turnstile) — включён по запросу.",
+    enabled: false,
   },
   {
     id: "torrserver",
     name: "TorrServer",
     accent: "#78e5b9",
     description: "4K HDR из magnet-ссылок через TorrServer.",
+    enabled: true,
+  },
+  {
+    id: "torrentsearch",
+    name: "Torrent Search",
+    accent: "#f59e0b",
+    description:
+      "Поиск торрентов по открытым трекерам. Просмотр — через локальный TorrServer.",
     enabled: true,
   },
 ];

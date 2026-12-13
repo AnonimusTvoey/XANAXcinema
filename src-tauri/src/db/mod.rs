@@ -70,5 +70,10 @@ pub async fn init(path: &Path) -> Result<SqlitePool> {
     for statement in SCHEMA {
         sqlx::query(statement).execute(&pool).await?;
     }
+    // Migration: remember which dub the user watched so resume can
+    // re-select the same voice instead of the quality-preferred one.
+    let _ = sqlx::query("ALTER TABLE progress ADD COLUMN voice TEXT")
+        .execute(&pool)
+        .await;
     Ok(pool)
 }
