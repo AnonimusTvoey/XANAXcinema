@@ -181,21 +181,14 @@ export function PlayerControls({
   const [drag, setDrag] = useState<number | null>(null);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const seekRef = useRef<HTMLInputElement>(null);
+  // Ref mirror of the drag position, updated SYNCHRONOUSLY in pointer
+  // handlers. Committing from React state on pointerup landed seeks at
+  // stale positions (verified live: releasing at 12:12 seeked to 2:18)
+  // and fast clicks never committed at all (state still null at up).
+  const dragRef = useRef<number | null>(null);
   const value = drag ?? time;
   const progress = percent(value, duration);
   const bufferedPct = percent(Math.max(buffered ?? 0, value), duration);
-
-  // Finish a scrub even if the pointer is released outside the input
-  // (otherwise `drag` sticks and the timeline freezes at that value).
-  useEffect(() => {
-    if (drag === null) return;
-    const onUp = () => {
-      onSeek(drag);
-      setDrag(null);
-    };
-    window.addEventListener("pointerup", onUp);
-    return () => window.removeEventListener("pointerup", onUp);
-  }, [drag, onSeek]);
 
   const seekValueFromClientX = useCallback(
     (clientX: number) => {
@@ -207,6 +200,36 @@ export function PlayerControls({
     },
     [duration],
   );
+
+  const updateDrag = useCallback((next: number | null) => {
+    dragRef.current = next;
+    setDrag(next);
+  }, []);
+
+  /** Single commit path: prefer the release pointer's own coordinate,
+      fall back to the synchronously tracked drag position. Clearing
+      the ref BEFORE seeking makes double-commits (input handler +
+      window fallback) impossible. */
+  const commitDrag = useCallback(
+    (clientX?: number) => {
+      const fromEvent = clientX !== undefined ? seekValueFromClientX(clientX) : null;
+      const target = fromEvent ?? dragRef.current;
+      dragRef.current = null;
+      setDrag(null);
+      if (target !== null && Number.isFinite(target)) onSeek(target);
+    },
+    [onSeek, seekValueFromClientX],
+  );
+
+  // Safety net for releases outside the input when pointer capture
+  // failed: reads the REF (always current), never stale state.
+  useEffect(() => {
+    const onUp = (event: PointerEvent) => {
+      if (dragRef.current !== null) commitDrag(event.clientX);
+    };
+    window.addEventListener("pointerup", onUp);
+    return () => window.removeEventListener("pointerup", onUp);
+  }, [commitDrag]);
 
   return (
     <div className="relative z-20 shrink-0 px-2 pb-2 pt-1">
@@ -236,7 +259,7 @@ export function PlayerControls({
               max={Math.max(duration, 0.1)}
               step={0.1}
               value={clamp(value, 0, Math.max(duration, 0.1))}
-              onChange={(event) => setDrag(Number(event.target.value))}
+              onChange={(event) => updateDrag(Number(event.target.value))}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 try {
@@ -245,25 +268,19 @@ export function PlayerControls({
                   /* capture is a progressive enhancement */
                 }
                 const next = seekValueFromClientX(event.clientX);
-                if (next !== null) setDrag(next);
+                if (next !== null) updateDrag(next);
               }}
               onPointerMove={(event) => {
                 const next = seekValueFromClientX(event.clientX);
                 if (next !== null) setHoverTime(next);
-                if (drag !== null && next !== null && (event.buttons & 1) === 1) {
-                  setDrag(next);
+                if (dragRef.current !== null && next !== null && (event.buttons & 1) === 1) {
+                  updateDrag(next);
                 }
               }}
               onPointerLeave={() => setHoverTime(null)}
-              onPointerUp={() => {
-                if (drag !== null) onSeek(drag);
-                setDrag(null);
-              }}
-              onPointerCancel={() => setDrag(null)}
-              onKeyUp={() => {
-                if (drag !== null) onSeek(drag);
-                setDrag(null);
-              }}
+              onPointerUp={(event) => commitDrag(event.clientX)}
+              onPointerCancel={() => updateDrag(null)}
+              onKeyUp={() => commitDrag()}
               className="player-range w-full cursor-pointer touch-none"
               style={
                 {

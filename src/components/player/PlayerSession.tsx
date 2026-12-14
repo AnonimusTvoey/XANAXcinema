@@ -2504,7 +2504,30 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       const target = event.target as HTMLElement | null;
       // Physical codes keep K/M/F/N/P/S/J/L working in the Russian
       // layout, where event.key would be л/ь/а/т/з/ы/о/д instead.
-      const code = event.code || event.key;
+      // Char-only events (some virtual keyboards/IMEs deliver no
+      // `code`) fall back to mapping the produced character — incl.
+      // RU letters on the physical K/M/F/N/P/S/J/L positions — back.
+      const CHAR_CODE: Record<string, string> = {
+        " ": "Space",
+        k: "KeyK",
+        "л": "KeyK",
+        m: "KeyM",
+        "ь": "KeyM",
+        f: "KeyF",
+        "а": "KeyF",
+        n: "KeyN",
+        "т": "KeyN",
+        p: "KeyP",
+        "з": "KeyP",
+        s: "KeyS",
+        "ы": "KeyS",
+        j: "KeyJ",
+        "о": "KeyJ",
+        l: "KeyL",
+        "д": "KeyL",
+      };
+      const rawCode = event.code || event.key;
+      const code = rawCode.length > 1 ? rawCode : (CHAR_CODE[event.key] ?? rawCode);
       // Discrete toggles must not fire on key-repeat (holding Space/K/M/F
       // would strobe play state); arrows/volume intentionally repeat.
       const discrete = [

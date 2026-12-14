@@ -314,7 +314,28 @@ export function PlayerOverlayDock() {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       // Physical codes: RU layout must not break K/M/F/N/P/S/J/L.
-      const code = event.code || event.key;
+      // Char-only events (virtual keyboards/IMEs) map back by character.
+      const CHAR_CODE: Record<string, string> = {
+        " ": "Space",
+        k: "KeyK",
+        "л": "KeyK",
+        m: "KeyM",
+        "ь": "KeyM",
+        f: "KeyF",
+        "а": "KeyF",
+        n: "KeyN",
+        "т": "KeyN",
+        p: "KeyP",
+        "з": "KeyP",
+        s: "KeyS",
+        "ы": "KeyS",
+        j: "KeyJ",
+        "о": "KeyJ",
+        l: "KeyL",
+        "д": "KeyL",
+      };
+      const rawCode = event.code || event.key;
+      const code = rawCode.length > 1 ? rawCode : (CHAR_CODE[event.key] ?? rawCode);
       const discrete = [
         "Space",
         "KeyK",
