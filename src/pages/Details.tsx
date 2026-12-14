@@ -1103,8 +1103,24 @@ export function Details() {
         te: number,
       ): Promise<Playback | null> => {
         try {
-          const searched = await runSearch(ts, te);
-          if (!searched?.length) return null;
+          if (!data) return null;
+          // Direct silent search — NOT runSearch: that helper resets
+          // panel state (statuses/streams/selection) and toasts on
+          // empty results, which would fire DURING playback when the
+          // next-episode prefetch runs in the last 3 minutes.
+          const searched = await api
+            .providerSearch({
+              title: data.title,
+              originalTitle: data.originalTitle,
+              year: data.year,
+              tmdbId: data.id,
+              imdbId: data.imdbId,
+              mediaType: type,
+              season: ts,
+              episode: te,
+            })
+            .catch(() => [] as ProviderStatus[]);
+          if (!searched.length) return null;
           const candidates = searched
             .filter((status) => status.ok && status.matches.length > 0)
             .flatMap((status) =>
@@ -1242,7 +1258,6 @@ export function Details() {
       unifiedName,
       isTv,
       // buildViaSearch (search-based next/prev/jump fallback) reads these:
-      runSearch,
       checkTorrServer,
       latestProgress,
     ],

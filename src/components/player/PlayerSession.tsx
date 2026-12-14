@@ -650,6 +650,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const hlsRef = useRef<Hls | null>(null);
   const playbackRef = useRef(playback);
   const fullscreenRef = useRef(false);
+  /** Incremented on every manual fullscreen toggle; the mount-time OS
+      sync only applies its result if nobody toggled meanwhile. */
+  const fullscreenToggleSeq = useRef(0);
   const lastSaved = useRef(0);
   const suppressEndedUntil = useRef(0);
   /** Paused state captured when the same episode switches stream
@@ -1775,11 +1778,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   // user toggled blindly. The OS is the source of truth.
   useEffect(() => {
     let active = true;
+    const seqAtMount = fullscreenToggleSeq.current;
     if (isTauri()) {
       void getCurrentWindow()
         .isFullscreen()
         .then((value) => {
-          if (active) {
+          // Ignore the sync result if the user already toggled manually
+          // since mount (their newer intent wins over the OS snapshot).
+          if (active && fullscreenToggleSeq.current === seqAtMount) {
             fullscreenRef.current = value;
             setFullscreen(value);
           }
@@ -2314,6 +2320,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   }, [playback, engine, control.duration, skipNonce]);
 
   const toggleFullscreen = useCallback(async () => {
+    fullscreenToggleSeq.current += 1;
     if (isTauri()) {
       const next = !fullscreenRef.current;
       fullscreenRef.current = next;
