@@ -57,6 +57,25 @@ same commit as every fix. Statuses:
 | R6 | Single-instance guard (#23) | Prevents duplicate mpv/tray/DB races | `idea` — plugin dependency |
 | R7 | A-B repeat range in player | Studying scenes / language learning | `idea` |
 
+## Live UI test round (2026-12-14, real clicks via synthetic input on the running 1.0.6 build)
+
+Screenshot-verified on the actual desktop app:
+
+- Home → Continue card → Details → «Продолжить» opens player, resume position correct; progress persists across restarts and player close (Esc).
+- Pause/play: mouse click, Space/K (proper scancodes), Enter, SendKeys-space (char-fallback) — all toggle correctly; HUD flashes captured.
+- Double-click sides seek ±10 with accumulating side HUD («−10 сек»/«+10 сек») ✓.
+- Volume arrows HUD (115%), M mute/unmute (pill + bar icon), mute button ×4 consecutive toggles all correct.
+- Night mode button toggles on/off (icon fill flips both ways).
+- Seek bar: fast click seeks to click point; drag lands at release point (after #32 fix); HUD delta in seek() shows truthful clamped delta.
+- Skip intro (anime, AniSkip): pill "Пропустить опенинг" appears through OP window, click jumps to OP end, pill reappears after seeking back in. Live-action chapterless rip (The Mentalist ТВ-3): no chapters + no AniSkip coverage → pill correctly absent (data limitation, not UI bug).
+- Manual Next in fullscreen: episode changes, fullscreen survives (#25). Autoplay at EOF: ended banner + countdown + advance to next episode, same dub. N-spam ×3 = exactly one episode step (#27 guard).
+- PiP: enter (560px corner), Alt+Tab away → PiP stays topmost; click video → immediate pause + controls wake (#24); PiP expand button → original 1496×949 geometry restored (#2/#3); Esc exits fullscreen to pre-fullscreen geometry.
+- Search: typing shows live preview with anime results; genre filter applies in Catalog (20001 → 10033 titles for боевик); year dropdown opens, Esc closes dropdown only.
+- Library: counters, tabs, cards, Favorites empty state all correct.
+- Settings: switches toggle and persist (toast "Сохранено"), restored net-zero after test.
+
+Synthetic-input artifacts identified (NOT app bugs): SendKeys char events under RU layout and scancode-less keybd_event deliver no `code`, which initially looked like dead Space/K (proven by scancode-correct test + now covered by #33 fallback). One drag-seek non-landing on a remote stream (#32 era) attributed to mpv/network seek stall; subsequent drags/clicks landed correctly.
+
 ## Verification
 
 - Every release: `npm run typecheck`, `npm run build`, `cargo check`,
