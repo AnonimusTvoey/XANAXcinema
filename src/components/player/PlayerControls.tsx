@@ -186,6 +186,7 @@ export function PlayerControls({
   // stale positions (verified live: releasing at 12:12 seeked to 2:18)
   // and fast clicks never committed at all (state still null at up).
   const dragRef = useRef<number | null>(null);
+  const lastCommitAt = useRef(0);
   const value = drag ?? time;
   const progress = percent(value, duration);
   const bufferedPct = percent(Math.max(buffered ?? 0, value), duration);
@@ -215,6 +216,7 @@ export function PlayerControls({
       const fromEvent = clientX !== undefined ? seekValueFromClientX(clientX) : null;
       const target = fromEvent ?? dragRef.current;
       dragRef.current = null;
+      lastCommitAt.current = Date.now();
       setDrag(null);
       if (target !== null && Number.isFinite(target)) onSeek(target);
     },
@@ -222,10 +224,15 @@ export function PlayerControls({
   );
 
   // Safety net for releases outside the input when pointer capture
-  // failed: reads the REF (always current), never stale state.
+  // failed: reads the REF (always current), never stale state. The
+  // timestamp guard stops a second commit when the native range
+  // `change` event (fired after pointerup) re-arms dragRef via
+  // onChange — observed live as a bogus second seek + HUD delta.
   useEffect(() => {
     const onUp = (event: PointerEvent) => {
-      if (dragRef.current !== null) commitDrag(event.clientX);
+      if (dragRef.current === null) return;
+      if (Date.now() - lastCommitAt.current < 400) return;
+      commitDrag(event.clientX);
     };
     window.addEventListener("pointerup", onUp);
     return () => window.removeEventListener("pointerup", onUp);
@@ -259,7 +266,13 @@ export function PlayerControls({
               max={Math.max(duration, 0.1)}
               step={0.1}
               value={clamp(value, 0, Math.max(duration, 0.1))}
-              onChange={(event) => updateDrag(Number(event.target.value))}
+              onChange={(event) => {
+                // Ignore the native change event that trails a pointerup
+                // commit (see lastCommitAt guard): it would re-arm the
+                // ref and let the window fallback seek a second time.
+                if (Date.now() - lastCommitAt.current < 400) return;
+                updateDrag(Number(event.target.value));
+              }}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 try {
