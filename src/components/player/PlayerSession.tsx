@@ -431,6 +431,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   }, []);
 
   const lastPokeEmit = useRef(0);
+  const lastWindowClickAt = useRef(0);
   const pokeControls = useCallback(() => {
     hoverRef.current = true;
     setControlsHover(true);
@@ -439,8 +440,18 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     // already moving, a transition-only poke would never re-fire and
     // the controls would stay gone until a taskbar click (focus gain).
     const now = Date.now();
+    // Wake permission: OS-focused, OR a physical click landed in this
+    // window recently. After alt-tabbing away, returning via a click on
+    // the video area may never produce an OS focus event (the mpv
+    // surface used to eat the click entirely — fixed by subclassing it
+    // to HTTRANSPARENT in Rust); gating strictly on focus deadlocked
+    // the wake path until a taskbar click forced activation. A real
+    // click in our own window is unambiguous intent, unlike passive
+    // mouse movement over other apps (still gated out by the
+    // in-window-rect check in the cursor poll).
+    const clickedRecently = now - lastWindowClickAt.current < 3000;
     if (
-      (mainFocusedRef.current || overlayFocusedRef.current) &&
+      (mainFocusedRef.current || overlayFocusedRef.current || clickedRecently) &&
       now - lastPokeEmit.current > 300
     ) {
       lastPokeEmit.current = now;
@@ -2150,8 +2161,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         setPipOn(true);
         useUIStore.getState().setPipMode(true);
       } else {
-        await restorePipWindow();
+        // State first (like close()): flips pipOn off so the PiP
+        // aspect-lock effect unsubscribes BEFORE restore resizes the
+        // window — otherwise its delayed snap can re-shrink the
+        // restored window right after expand.
         setPipOn(false);
+        await restorePipWindow();
       }
       window.setTimeout(() => pushBoundsRef.current?.(), 200);
       window.setTimeout(() => pushBoundsRef.current?.(), 700);
@@ -2477,6 +2492,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         !controlsVisible && "cursor-none",
       )}
       onMouseMove={pokeControls}
+      onMouseDown={() => {
+        lastWindowClickAt.current = Date.now();
+        // Click reached our webview (dock hidden, after click-through):
+        // wake the dock immediately, OS focus state notwithstanding.
+        if (engine === "native") pokeControls();
+      }}
       onMouseLeave={() => setControlsHover(false)}
       onClickCapture={(event) => {
         // Never leave keyboard focus on a player control: a focused

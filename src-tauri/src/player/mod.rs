@@ -10,13 +10,15 @@ use libloading::Library;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
-use windows_sys::Win32::Foundation::{GetLastError, HWND, POINT, RECT};
+use windows_sys::Win32::Foundation::{GetLastError, HWND, LRESULT, LPARAM, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetClientRect, GetForegroundWindow, IsIconic,
-    IsWindowVisible, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WS_CHILD, WS_CLIPSIBLINGS, WS_CLIPCHILDREN, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect,
+    GetForegroundWindow, GetWindowLongPtrW, GWL_EXSTYLE, GWLP_WNDPROC, IsIconic,
+    IsWindowVisible, SetWindowPos, SetWindowLongPtrW, ShowWindow, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WM_NCHITTEST, WNDPROC, WS_CHILD,
+    WS_CLIPSIBLINGS, WS_CLIPCHILDREN, WS_VISIBLE,
 };
 
 use crate::state::setting_of;
@@ -439,6 +441,36 @@ where
         .map_err(|_| anyhow!("Главный поток не ответил"))?
 }
 
+/// Original STATIC window proc of the current mpv surface (subclassed
+/// for hit-testing, see below). Re-stored on every surface creation.
+static SURFACE_ORIG_PROC: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// The mpv surface is a STATIC child with WS_EX_TRANSPARENT, but the
+/// STATIC window procedure answers WM_NCHITTEST with HTCLIENT itself,
+/// so mouse input never actually passed through (verified in
+/// production: once the dock auto-hid on focus loss, clicking the
+/// video did nothing at all until the taskbar icon was clicked to
+/// force main-window activation). Returning HTTRANSPARENT here makes
+/// clicks/moves reach the webviews below, as originally intended.
+unsafe extern "system" fn surface_hit_test_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_NCHITTEST {
+        return -1; // HTTRANSPARENT (LRESULT is an isize alias in windows-sys)
+    }
+    let orig = SURFACE_ORIG_PROC.load(Ordering::SeqCst);
+    if orig != 0 {
+        let prev: WNDPROC = std::mem::transmute(orig);
+        if let Some(proc) = prev {
+            return proc(hwnd, msg, wparam, lparam);
+        }
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
 fn create_surface(app: &AppHandle, parent: HWND, bounds: &Bounds, scale: f64) -> Result<isize> {
     let width = (bounds.width * scale).round().max(0.0) as i32;
     let height = (bounds.height * scale).round().max(0.0) as i32;
@@ -475,6 +507,19 @@ fn create_surface(app: &AppHandle, parent: HWND, bounds: &Bounds, scale: f64) ->
                 "CreateWindowExW failed (Win32 error {})",
                 unsafe { GetLastError() }
             ));
+        }
+        // Subclass for true click-through hit-testing (see proc above):
+        // STATIC answers HTCLIENT itself, eating every click aimed at
+        // the video area whenever the dock window is hidden.
+        unsafe {
+            let prev = SetWindowLongPtrW(
+                hwnd,
+                GWLP_WNDPROC,
+                surface_hit_test_proc as *const () as isize,
+            );
+            if prev != 0 {
+                SURFACE_ORIG_PROC.store(prev, Ordering::SeqCst);
+            }
         }
         // Raise above the WebView2 child widget: it tends to re-assert itself
         // on top, which would hide the video surface behind a black webview.
@@ -608,7 +653,15 @@ pub fn hide_overlay_unless_foreground(app: &AppHandle) {
             let foreground = GetForegroundWindow();
             let main = hwnd_of_main(&app2).ok();
             let overlay = overlay_hwnd(&app2);
-            if Some(foreground) != main && Some(foreground) != overlay {
+            // PiP: main is always-on-top BY DESIGN (mini player floats
+            // over other apps) — the dock must stay with it. Hiding the
+            // dock here left a dead video surface: returning to the PiP
+            // window, clicks hit the mpv surface (no activation, no
+            // controls) until a taskbar click forced focus back.
+            let main_topmost = main
+                .map(|h| GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & 0x0000_0008 != 0)
+                .unwrap_or(false);
+            if !main_topmost && Some(foreground) != main && Some(foreground) != overlay {
                 hide_overlay(&app2);
             }
         }

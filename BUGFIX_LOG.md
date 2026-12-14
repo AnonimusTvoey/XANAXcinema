@@ -34,6 +34,19 @@ same commit as every fix. Statuses:
 | 21 | mpv init/destroy races, lock-poison leak, unbounded join (Rust deep races) | Init not serialized; join before terminate | `known limitation` — mitigated by periodic progress save (5s ticker) + close-flush; full serialization is a larger refactor, not attempted blind |
 | 22 | Tray-quit loses ≤5s of progress | Rust quit path bypasses frontend flush | `known limitation` — ticker bounds loss to ~5s |
 | 23 | No single-instance guard (second launch = second process/tray/mpv) | Plugin absent | `open` — needs new dependency; decide separately |
+| 24 | After switching to another app/screen and back, player dead: clicks anywhere ignored until taskbar icon clicked (reported in PiP) | Three-layer deadlock: (1) mpv surface is a STATIC child — its own proc answers HTCLIENT despite WS_EX_TRANSPARENT, eating all clicks when dock hidden; (2) dock auto-hid on focus loss even in PiP where it must float over other apps; (3) JS wake poke gated strictly on OS focus refs, which never regain focus from a surface-consumed click → dock never re-shown | `fixed` (v1.0.3): Rust subclass returns HTTRANSPARENT for WM_NCHITTECH; dock not hidden while main is always-on-top (PiP); click-in-window grants wake permission + mousedown force-poke. Awaiting manual retest |
+
+## Improvement roadmap (wishlist, prioritized)
+
+| # | Idea | Why | Status |
+|---|---|---|---|
+| R1 | `?` shortcuts-help overlay in player | Hotkeys are undiscoverable today | `idea` |
+| R2 | Hardware media keys (play/pause/next) when app focused | Standard desktop expectation | `idea` — needs global-shortcut plugin |
+| R3 | Screenshot button in player (mpv screenshot → clipboard/save) | Common ask for anime/film frames | `idea` |
+| R4 | Ctrl+←/→ = ±60s jump, Shift+arrows = ±5s fine seek | Power-user seeking without slider | `idea` |
+| R5 | PiP position memory (snap to corners, remember corner) | Re-entering PiP always bottom-right today | `idea` |
+| R6 | Single-instance guard (#23) | Prevents duplicate mpv/tray/DB races | `idea` — plugin dependency |
+| R7 | A-B repeat range in player | Studying scenes / language learning | `idea` |
 
 ## Verification
 
