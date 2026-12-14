@@ -266,11 +266,45 @@ impl VideoProvider for Kodik {
         _season: Option<u32>,
         _episode: Option<u32>,
     ) -> Result<Vec<StreamLink>> {
-        let target = url.split('#').next().unwrap_or(url);
+        // translations() encodes the chosen translation as `#index`.
+        // The page embeds EVERY translation's streams, so taking the
+        // first URL on the page silently plays a different dub than
+        // the one picked in the UI (reported: AniLibria selected,
+        // Ukrainian audio played). Slice the HTML at the selected
+        // translation's title occurrence and extract only its region
+        // (titles and stream URLs are interleaved in page order, the
+        // same order translations() enumerated them).
+        let (target, wanted_idx) = match url.split_once('#') {
+            Some((base, frag)) => (base, frag.parse::<usize>().ok()),
+            None => (url, None),
+        };
         let html = util::fetch_text(&ctx.http, target, Some("https://kodik.info/")).await?;
         let subtitles = extract_subtitles(&html);
+        // URLs belonging to the SELECTED translation only (see above).
+        // Empty when no index was encoded or the region held no media
+        // links — then the page-wide extraction below is the fallback.
+        let mut region_urls: Vec<String> = Vec::new();
+        if let Some(idx) = wanted_idx {
+            let starts: Vec<usize> = translation_regex()
+                .captures_iter(&html)
+                .filter_map(|c| c.get(0).map(|m| m.start()))
+                .collect();
+            if idx < starts.len() {
+                let from = starts[idx];
+                let to = starts.get(idx + 1).copied().unwrap_or(html.len());
+                if from < to && to <= html.len() {
+                    region_urls =
+                        util::extract_stream_urls(&html[from..to], Some(target));
+                }
+            }
+        }
+        let urls: Vec<String> = if region_urls.is_empty() {
+            util::extract_stream_urls(&html, Some(target))
+        } else {
+            region_urls
+        };
         let mut streams = Vec::new();
-        for stream_url in util::extract_stream_urls(&html, Some(target)) {
+        for stream_url in urls {
             streams.push(make_stream(
                 ctx,
                 &stream_url,
