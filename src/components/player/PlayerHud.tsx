@@ -6,11 +6,12 @@ import {
   Gauge,
   Pause,
   Play,
+  SkipForward,
   Volume1,
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { clamp } from "../../lib/utils";
+import { clamp, cn, spring } from "../../lib/utils";
 
 /**
  * Netflix/YouTube-style transient HUD shared by the web player and the
@@ -33,6 +34,102 @@ export type PlayerHudData =
   | { kind: "speed"; speed: number; nonce: number };
 
 export type TapZone = "left" | "center" | "right";
+
+/**
+ * Floating skip pill shared by both engines. When auto-skip is enabled
+ * it shows a depleting ring + seconds and a bottom progress fill, so the
+ * user always sees when the segment will be skipped by itself (and can
+ * click to do it immediately, or pause to freeze the countdown).
+ */
+export function SkipPill({
+  label,
+  seconds,
+  progress,
+  onClick,
+  className,
+}: {
+  label: string;
+  seconds?: number | null;
+  /** 0..1 — elapsed fraction of the auto-skip delay. */
+  progress?: number;
+  onClick: () => void;
+  className?: string;
+}) {
+  const clamped = Math.max(0, Math.min(1, progress ?? 0));
+  const radius = 9;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <motion.button
+      type="button"
+      data-no-toggle
+      initial={{ opacity: 0, x: 20, scale: 0.96 }}
+      animate={{ opacity: 1, x: 0, scale: 1 }}
+      exit={{ opacity: 0, x: 14, scale: 0.97 }}
+      transition={spring}
+      onClick={onClick}
+      className={cn(
+        "group relative flex items-center gap-2.5 overflow-hidden rounded-full border border-white/25 bg-[rgba(18,18,24,0.72)] py-2 pl-2 pr-4 text-[13px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_18px_50px_-14px_rgba(0,0,0,0.9)] backdrop-blur-2xl backdrop-saturate-150 transition hover:border-white/40 hover:bg-[rgba(28,28,36,0.82)] active:scale-[0.97]",
+        className,
+      )}
+    >
+      <span className="grid h-7 w-7 place-items-center rounded-full bg-white/[0.14] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]">
+        <SkipForward size={14} />
+      </span>
+      <span className="tracking-[-0.01em]">{label}</span>
+      {seconds != null && (
+        <span className="relative ml-0.5 grid h-6 w-6 place-items-center">
+          <svg
+            viewBox="0 0 24 24"
+            className="absolute inset-0 -rotate-90"
+            aria-hidden="true"
+          >
+            <circle
+              cx="12"
+              cy="12"
+              r={radius}
+              fill="none"
+              stroke="rgba(255,255,255,0.18)"
+              strokeWidth="2.4"
+            />
+            <circle
+              cx="12"
+              cy="12"
+              r={radius}
+              fill="none"
+              stroke="white"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={circumference * clamped}
+              className="transition-[stroke-dashoffset] duration-150 ease-linear"
+            />
+          </svg>
+          <span className="text-[10px] font-bold tabular-nums">
+            {Math.ceil(seconds)}
+          </span>
+        </span>
+      )}
+      <span className="absolute inset-x-0 bottom-0 h-[2px] bg-white/[0.08]">
+        <span
+          className="block h-full bg-white/85 transition-[width] duration-150 ease-linear"
+          style={{ width: `${clamped * 100}%` }}
+        />
+      </span>
+    </motion.button>
+  );
+}
+
+/**
+ * Single source of truth for the skip-pill wording, shared by the web
+ * player and the native dock. Netflix-style RU labels:
+ * opening → «Пропустить заставку», recap → «Пропустить повтор»,
+ * ending → «Пропустить титры».
+ */
+export function skipPillLabel(kind: string): string {
+  if (kind === "ed") return "Пропустить титры";
+  if (kind === "recap") return "Пропустить повтор";
+  return "Пропустить заставку";
+}
 
 export function tapZoneFromClientX(clientX: number, rect: DOMRect): TapZone {
   if (rect.width <= 0) return "center";

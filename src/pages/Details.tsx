@@ -944,6 +944,7 @@ export function Details() {
       rating: data.rating,
       isAnime: data.isAnime,
       popularity: 0,
+      imdbId: data.imdbId ?? null,
     };
   }, [data]);
 
@@ -1000,13 +1001,16 @@ export function Details() {
         (s === effectiveSeason
           ? episodes.find((item) => item.episodeNumber === e)?.name
           : undefined);
-      const providerId = options.providerId ?? selectedProvider;
+      const providerId = options.providerId ?? stream.provider ?? selectedProvider;
       const translation = options.translation ?? selectedTranslation;
       const matchUrl =
         translation?.url || options.matchUrl || selectedMatch?.url || "";
       const allTranslations = options.allTranslations ?? translations;
-      const wantsEpisodes =
-        options.canNext ?? Boolean(providerId && translation && matchUrl);
+      // Series navigation (next/prev/picker) must exist for EVERY TV
+      // playback: buildViaSearch needs only the title context, so
+      // gating on provider context silently removed next-episode from
+      // autopick-started plays. Only trailers opt out (canNext:false).
+      const wantsEpisodes = options.canNext ?? isTv;
       // VidSrc embed URLs are synthetic per-episode pages — jumping the
       // generic stream endpoint cannot rebuild them, so no picker there.
       const jumpable = Boolean(

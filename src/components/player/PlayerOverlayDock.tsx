@@ -7,17 +7,18 @@ import {
   PhysicalSize,
 } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronLeft, Play, SkipForward } from "lucide-react";
+import { ChevronLeft, Play } from "lucide-react";
 import {
   PlayerHud,
+  SkipPill,
   tapZoneFromClientX,
   useTapZones,
   type PlayerHudData,
 } from "./PlayerHud";
 import {
-  EndedBanner,
   EpisodePickerButton,
   PlayerControls,
+  UpNextCard,
   type SubStyle,
   type TrackOption,
 } from "./PlayerControls";
@@ -66,6 +67,17 @@ interface DockState {
   hud?: PlayerHudData | null;
   subStyle?: SubStyle;
   buffered?: number;
+  autoSkipEnabled?: boolean;
+  autoplayNext?: boolean;
+  skipAutoLeft?: number | null;
+  skipAutoTotal?: number;
+  nextMeta?: {
+    season: number;
+    episode: number;
+    title?: string;
+    still?: string;
+  } | null;
+  mediaBackdrop?: string | null;
 }
 
 function act(payload: Record<string, unknown>) {
@@ -437,23 +449,6 @@ export function PlayerOverlayDock() {
 
   if (!dock) return <div className="h-full w-full bg-transparent" />;
 
-  // Ended banner lives inside the controls card. The SKIP pill does
-  // NOT: it floats over the video independently (below), so it stays
-  // visible/clickable even when the chrome auto-hides during the intro
-  // — burying it in the card made it vanish exactly when needed.
-  const banner =
-    dock.bannerKind === "ended" ? (
-      <EndedBanner
-        title={dock.endedTitle || ""}
-        countdown={dock.countdown ?? null}
-        advancing={dock.advancing ?? false}
-        canNext={dock.canNext}
-        onNext={() => act({ type: "next" })}
-        onRepeat={() => act({ type: "repeat" })}
-        onClose={() => act({ type: "close" })}
-      />
-    ) : undefined;
-
   const backgroundClick = (event: React.MouseEvent) =>
     !(event.target as HTMLElement).closest(
       "button, input, a, select, [data-no-toggle]",
@@ -523,24 +518,50 @@ export function PlayerOverlayDock() {
       {/* Shared Netflix/YouTube-style HUD (structured state from main). */}
       <PlayerHud hud={dock.hud ?? null} />
 
-      {/* Floating skip pill — independent of chrome auto-hide, Netflix
-          style: appears only inside a real intro/outro interval. */}
+      {/* Floating skip pill — independent of chrome auto-hide. Shared
+          component renders the auto-skip countdown ring. */}
       <AnimatePresence>
         {dock.bannerKind === "skip" && (
-          <motion.button
+          <SkipPill
             key="dock-skip"
-            type="button"
-            data-no-toggle
-            initial={{ opacity: 0, x: 18 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: 12 }}
-            transition={{ type: "spring", stiffness: 320, damping: 28 }}
+            label={dock.bannerLabel || "Пропустить заставку"}
+            seconds={dock.autoSkipEnabled ? dock.skipAutoLeft ?? null : null}
+            progress={
+              dock.skipAutoLeft != null && dock.skipAutoTotal
+                ? 1 - dock.skipAutoLeft / dock.skipAutoTotal
+                : 0
+            }
             onClick={() => act({ type: "skip" })}
-            className="absolute bottom-[136px] right-5 z-30 flex items-center gap-2 rounded-full border border-white/25 bg-white/[0.12] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_16px_40px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl backdrop-saturate-150 transition hover:bg-white/[0.20] active:scale-[0.97]"
-          >
-            <SkipForward size={15} />
-            Пропустить {(dock.bannerLabel || "интро").toLowerCase()}
-          </motion.button>
+            className="absolute bottom-[136px] right-5 z-30"
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Netflix-style up-next card at the end of an episode. The video
+          stays visible behind a soft scrim; the card carries the countdown
+          and one-tap actions. Replaces the old centered modal. */}
+      <AnimatePresence>
+        {dock.bannerKind === "ended" && (
+          <div className="pointer-events-none absolute inset-0 z-40 flex items-end justify-end bg-gradient-to-t from-black/70 via-black/15 to-transparent p-4">
+            <UpNextCard
+              showTitle={dock.mediaTitle || ""}
+              episodeLabel={
+                dock.nextMeta
+                  ? `S${String(dock.nextMeta.season).padStart(2, "0")} E${String(dock.nextMeta.episode).padStart(2, "0")}`
+                  : dock.season && dock.episode
+                    ? `S${String(dock.season).padStart(2, "0")} E${String(dock.episode).padStart(2, "0")}`
+                    : undefined
+              }
+              next={dock.nextMeta ?? null}
+              cover={dock.nextMeta?.still ?? dock.mediaBackdrop}
+              countdown={dock.countdown ?? null}
+              advancing={dock.advancing ?? false}
+              canNext={dock.canNext}
+              onNext={() => act({ type: "next" })}
+              onRepeat={() => act({ type: "repeat" })}
+              onClose={() => act({ type: "close" })}
+            />
+          </div>
         )}
       </AnimatePresence>
 
@@ -603,7 +624,9 @@ export function PlayerOverlayDock() {
         ref={cardRef}
         className={cn(
           "transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
-          visible ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-3 opacity-0",
+          visible && dock.bannerKind !== "ended"
+            ? "translate-y-0 opacity-100"
+            : "pointer-events-none translate-y-3 opacity-0",
         )}
       >
         <PlayerControls
@@ -636,7 +659,6 @@ export function PlayerOverlayDock() {
           subStyle={dock.subStyle}
           onSubStyle={(patch) => act({ type: "substyle", patch })}
           fullscreen={dock.fullscreen}
-          banner={banner}
           upscaleValue={dock.upscaleValue}
           nightOn={dock.nightOn}
           voiceOptions={dock.voiceOptions}
@@ -656,6 +678,14 @@ export function PlayerOverlayDock() {
           onFullscreen={() => act({ type: "fullscreen" })}
           onUpscale={(value) => act({ type: "upscale", value })}
           onNight={() => act({ type: "night" })}
+          autoSkipIntro={dock.autoSkipEnabled ?? true}
+          autoplayNext={dock.autoplayNext ?? true}
+          onAutoSkipChange={(value) =>
+            act({ type: "setting", key: "auto_skip_intro", value })
+          }
+          onAutoplayChange={(value) =>
+            act({ type: "setting", key: "autoplay_next", value })
+          }
         />
       </div>
     </div>

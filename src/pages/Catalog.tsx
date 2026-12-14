@@ -14,7 +14,7 @@ import { Button } from "../components/ui/Button";
 import { GlassSelect } from "../components/ui/GlassSelect";
 import { PosterSkeleton } from "../components/ui/Skeleton";
 import { EmptyState, ErrorState } from "../components/ui/StateView";
-import { cn } from "../lib/utils";
+import { cn, pluralRu } from "../lib/utils";
 
 const sortOptionsByType: Record<string, { value: string; label: string }[]> = {
   movie: [
@@ -62,12 +62,20 @@ export function Catalog() {
   const sortOptions = sortOptionsByType[type === "movie" ? "movie" : "tv"];
   const sortValue = sort || sortOptions[0].value;
 
+  const scrollGridToTop = () => {
+    const scroller = document.querySelector("main");
+    scroller?.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const setParam = (key: string, value: string, resetPage = true) => {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
     if (resetPage) next.delete("page");
     setParams(next, { replace: true });
+    // Changing a filter/sort must reveal the first row: keeping the old
+    // scroll offset left users staring at mid-list results.
+    if (resetPage) scrollGridToTop();
   };
 
   // For global search merge movie+TV genre lists (ids overlap except
@@ -89,7 +97,12 @@ export function Catalog() {
   const genreOptions = useMemo(
     () => [
       { value: "", label: "Все жанры" },
-      ...(genres.data ?? []).map((item) => ({ value: String(item.id), label: item.name })),
+      ...(genres.data ?? []).map((item) => ({
+        value: String(item.id),
+        // TMDB genre names arrive lowercase ("боевик"); show them
+        // sentence-cased like every other label in the UI.
+        label: item.name ? item.name.charAt(0).toUpperCase() + item.name.slice(1) : item.name,
+      })),
     ],
     [genres.data],
   );
@@ -124,8 +137,7 @@ export function Catalog() {
     if (nextPage <= 1) next.delete("page");
     else next.set("page", String(nextPage));
     setParams(next, { replace: true });
-    const scroller = document.querySelector("main");
-    scroller?.scrollTo({ top: 0, behavior: "smooth" });
+    scrollGridToTop();
   };
 
   const title = query
@@ -154,7 +166,7 @@ export function Catalog() {
             </h1>
             <p className="mt-2 text-[12px] text-white/38">
               {results.data
-                ? `${results.data.totalResults.toLocaleString("ru-RU")} тайтлов • страница ${results.data.page} из ${Math.max(totalPages, 1)}`
+                ? `${results.data.totalResults.toLocaleString("ru-RU")} ${pluralRu(results.data.totalResults, "тайтл", "тайтла", "тайтлов")} • страница ${results.data.page} из ${Math.max(totalPages, 1)}`
                 : "Подборка на основе метаданных TMDB"}
             </p>
           </div>
@@ -216,6 +228,7 @@ export function Catalog() {
                 const next = new URLSearchParams();
                 next.set("type", type);
                 setParams(next, { replace: true });
+                scrollGridToTop();
               }}
               className="ml-auto text-[11px] font-medium text-white/35 transition hover:text-white/70"
             >

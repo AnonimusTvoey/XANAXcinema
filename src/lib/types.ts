@@ -14,6 +14,8 @@ export interface MediaItem {
   popularity: number;
   /** TMDB genre ids (search filtering happens in Rust; optional here). */
   genreIds?: number[];
+  /** IMDb id (only populated on details-derived items) — keys IntroDB lookups. */
+  imdbId?: string | null;
 }
 
 export interface HomeFeed {
@@ -175,6 +177,11 @@ export interface StreamLink {
   subtitles: SubtitleTrack[];
   label?: string | null;
   hdr: boolean;
+  /** Provider-supplied intro/outro timings (AniLibria metadata). */
+  introStart?: number | null;
+  introEnd?: number | null;
+  outroStart?: number | null;
+  outroEnd?: number | null;
 }
 
 export interface LibraryEntry {

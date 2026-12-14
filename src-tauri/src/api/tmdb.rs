@@ -33,6 +33,10 @@ pub struct MediaItem {
     /// TV id spaces differ for a few genres, e.g. Sci-Fi 878 vs 10765).
     #[serde(default)]
     pub genre_ids: Vec<i64>,
+    /// IMDb id — only details() resolves it (list endpoints don't carry
+    /// it); used as the IntroDB lookup key for skip segments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imdb_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -956,6 +960,7 @@ pub fn media_from(value: &Value) -> Option<MediaItem> {
             .and_then(Value::as_f64)
             .unwrap_or(0.0),
         genre_ids,
+        imdb_id: None,
     })
 }
 

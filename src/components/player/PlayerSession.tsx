@@ -5,9 +5,13 @@ import {
   AlertTriangle,
   ChevronLeft,
   Play,
-  SkipForward,
 } from "lucide-react";
 import type { Episode, Playback, PlayerTrack, SkipInterval } from "../../lib/types";
+import {
+  deriveChapterCandidates,
+  resolveSkipIntervals,
+  type SkipCandidate,
+} from "../../lib/skipResolver";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import {
   currentMonitor,
@@ -25,24 +29,33 @@ import { usePlayerStore } from "../../store/player";
 import { useLibraryStore } from "../../store/library";
 import { useUIStore } from "../../store/ui";
 import { toast } from "../../store/toast";
-import { clamp, cn, formatTime, percent, qualityRank, spring } from "../../lib/utils";
 import {
-  EndedBanner,
+  clamp,
+  cn,
+  episodeNeighbour,
+  formatTime,
+  percent,
+  qualityRank,
+  spring,
+} from "../../lib/utils";
+import {
   EpisodePickerButton,
   PlayerControls,
   SUB_CUE_SIZE,
   SUB_NATIVE_SIZE,
+  UpNextCard,
   preferredStream,
   type SubStyle,
 } from "./PlayerControls";
 import {
   PlayerHud,
+  SkipPill,
+  skipPillLabel,
   tapZoneFromClientX,
   useTapZones,
   type PlayerHudData,
 } from "./PlayerHud";
 import { Button } from "../ui/Button";
-import { Spinner } from "../ui/Spinner";
 import logoUrl from "../../assets/logo.png";
 
 type Engine = "probing" | "native" | "web";
@@ -238,111 +251,22 @@ function PlayerLoadingSplash({
   );
 }
 
-/**
- * Duration-verified AniSkip scaling. AniSkip timings belong to a
- * specific submitted cut (its episodeLength); provider streams differ
- * (logos, rip length, PAL speed). Pick the reference group closest to
- * our actual stream duration, scale it proportionally when within
- * ±10%, keep absolute timings for near-identical cuts (≤20s delta),
- * and discard groups from a clearly different cut instead of putting
- * a skip button at wrong timestamps (chapters/heuristic take over).
- */
-function scaleSkipIntervals(raw: SkipInterval[], streamDuration: number): SkipInterval[] {
-  if (!raw.length || streamDuration <= 0) return raw;
-  const groups = new Map<number, SkipInterval[]>();
-  for (const iv of raw) {
-    const ref =
-      iv.episodeLength && iv.episodeLength > 0 ? Math.round(iv.episodeLength) : 0;
-    const group = groups.get(ref) ?? [];
-    group.push(iv);
-    groups.set(ref, group);
-  }
-  let best: { ref: number; items: SkipInterval[] } | null = null;
-  for (const [ref, items] of groups) {
-    if (!best || Math.abs(ref - streamDuration) < Math.abs(best.ref - streamDuration)) {
-      best = { ref, items };
-    }
-  }
-  if (!best) return raw;
-  const { ref, items } = best;
-  if (ref === 0) return items;
-  const ratio = streamDuration / ref;
-  if (ratio >= 0.9 && ratio <= 1.1) {
-    return items.map((iv) => ({
-      ...iv,
-      start: iv.start * ratio,
-      end: Math.min(iv.end * ratio, streamDuration),
-    }));
-  }
-  if (Math.abs(streamDuration - ref) <= 20) return items;
-  return [];
+function intervalsEqual(a: SkipInterval[], b: SkipInterval[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every(
+    (item, index) =>
+      item.kind === b[index].kind &&
+      Math.abs(item.start - b[index].start) < 0.01 &&
+      Math.abs(item.end - b[index].end) < 0.01,
+  );
 }
 
-/**
- * Skip ranges from embedded MKV chapters. Titled chapters win
- * ("Opening"/"Опенинг"/"Ending"…). When titles are useless (numbered
- * chapters — most fansub rips), fall back to a conservative positional
- * heuristic: OP = a 25–240s segment in the first quarter (first, or
- * right after a short cold open) followed by a long body segment;
- * ED = a 25–300s segment in the final stretch reaching the file end
- * (or a short credits tail). Only ever produces a pill the user may
- * click — false positives cost nothing unless clicked.
- */
-function deriveChapterSkip(
-  chapters: { time: number; title: string }[],
-  duration: number,
-): SkipInterval[] {
-  if (!chapters.length || duration <= 0) return [];
-  const segs = chapters
-    .map((c, i) => ({
-      start: c.time,
-      end: chapters[i + 1]?.time ?? duration,
-      title: c.title.toLowerCase(),
-    }))
-    .filter((s) => s.end > s.start);
-  const titled: SkipInterval[] = [];
-  for (const s of segs) {
-    if (/(opening|intro|опенинг|интро|заставк)/.test(s.title)) {
-      titled.push({ kind: "op", start: s.start, end: s.end });
-    } else if (/(ending|эндинг|концовк|финальн)/.test(s.title)) {
-      titled.push({ kind: "ed", start: s.start, end: s.end });
-    }
-  }
-  if (titled.length) return titled;
-  if (segs.length < 3) return [];
-  const out: SkipInterval[] = [];
-  for (let i = 0; i < segs.length; i += 1) {
-    const s = segs[i];
-    const len = s.end - s.start;
-    const next = segs[i + 1];
-    const prevLen = i > 0 ? segs[i - 1].end - segs[i - 1].start : 0;
-    if (
-      s.start <= duration * 0.25 &&
-      len >= 25 &&
-      len <= 240 &&
-      next &&
-      next.end - next.start >= 300 &&
-      (i === 0 || prevLen <= 180)
-    ) {
-      out.push({ kind: "op", start: s.start, end: s.end });
-      break;
-    }
-  }
-  for (let i = segs.length - 1; i >= 0; i -= 1) {
-    const s = segs[i];
-    const len = s.end - s.start;
-    const next = segs[i + 1];
-    if (
-      s.start >= duration * 0.7 &&
-      len >= 25 &&
-      len <= 300 &&
-      (s.end >= duration - 20 || (next !== undefined && next.end - next.start <= 180))
-    ) {
-      out.push({ kind: "ed", start: s.start, end: s.end });
-      break;
-    }
-  }
-  return out;
+/** Map AniSkip's kind strings (op / ed / mixed-op …) to resolver kinds. */
+function skipKind(kind: string): SkipCandidate["kind"] | null {
+  if (kind.startsWith("op")) return "op";
+  if (kind.startsWith("ed")) return "ed";
+  if (kind === "recap") return "recap";
+  return null;
 }
 
 function hostBounds(element: HTMLElement | null) {
@@ -424,9 +348,24 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const [nightOn, setNightOn] = useState(() => lastNightOn);
   const nightOnRef = useRef(lastNightOn);
   const [skipIntervals, setSkipIntervals] = useState<SkipInterval[]>([]);
+  const [skipCandidates, setSkipCandidates] = useState<SkipCandidate[]>([]);
+  const [chapterCandidates, setChapterCandidates] = useState<SkipCandidate[]>([]);
   const [skipNonce, setSkipNonce] = useState(0);
   const skipFetchedKey = useRef<string | null>(null);
   const skipFetchedDur = useRef(0);
+  /** Auto-skip ("Netflix-style") countdown state. */
+  const AUTO_SKIP_SECONDS = 6;
+  const autoSkipEnabled = settings.getBool("auto_skip_intro", true);
+  const autoplayNext = settings.getBool("autoplay_next", true);
+  const [skipAutoLeft, setSkipAutoLeft] = useState<number | null>(null);
+  const skipAutoRef = useRef({ key: "", left: 0, last: 0, fired: false });
+  const skipIntroRef = useRef<() => void>(() => undefined);
+  const [nextMeta, setNextMeta] = useState<{
+    season: number;
+    episode: number;
+    title?: string;
+    still?: string;
+  } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hud, setHud] = useState<Hud | null>(null);
   const hudRef = useRef<Hud | null>(null);
@@ -1113,19 +1052,20 @@ export function PlayerSession({ playback }: { playback: Playback }) {
             }
           }
         }
-        // Fallback skip ranges from embedded MKV chapters when AniSkip
-        // has nothing (non-anime series, missing AniList matches).
-        if (snapshot.chapters?.length && skipIntervalsRef.current.length === 0) {
-          const chaptersKey = snapshot.chapters
+        // Chapter-derived skip candidates feed the shared resolver together
+        // with AniSkip and IntroDB. Titled chapters ("Opening"/"Эндинг")
+        // win; numbered fansub chapters fall back to a conservative
+        // positional heuristic (produces only a clickable pill — never an
+        // automatic cut unless the user enabled auto-skip).
+        if (snapshot.chapters?.length && snapshot.duration > 0) {
+          const chaptersKey = `${Math.round(snapshot.duration)}:${snapshot.chapters
             .map((chapter) => `${chapter.time}:${chapter.title}`)
-            .join("|");
-          // Only latch the key once duration is known: with duration=0 the
-          // last chapter's end collapses to its start and derivation
-          // would silently produce nothing — forever, if latched.
-          if (chaptersKeyRef.current !== chaptersKey && snapshot.duration > 0) {
+            .join("|")}`;
+          if (chaptersKeyRef.current !== chaptersKey) {
             chaptersKeyRef.current = chaptersKey;
-            const derived = deriveChapterSkip(snapshot.chapters, snapshot.duration);
-            if (derived.length > 0) setSkipIntervals(derived);
+            setChapterCandidates(
+              deriveChapterCandidates(snapshot.chapters, snapshot.duration),
+            );
           }
         }
         if (snapshot.eof && Date.now() > suppressEndedUntil.current) {
@@ -1222,10 +1162,16 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       upscaleValue: upscaleMode,
       nightOn,
       bannerKind: ended ? "ended" : skipNow ? "skip" : null,
-      bannerLabel: skipNow ? (skipNow.kind === "ed" ? "Эндинг" : "Опенинг") : undefined,
+      bannerLabel: skipNow ? skipPillLabel(skipNow.kind) : undefined,
       endedTitle: playback.episodeTitle || playback.media.title,
       countdown,
       advancing,
+      autoSkipEnabled,
+      autoplayNext,
+      skipAutoLeft,
+      skipAutoTotal: AUTO_SKIP_SECONDS,
+      nextMeta,
+      mediaBackdrop: playback.media.backdrop,
       mediaTitle: playback.media.title,
       subtitle: [
         playback.episodeTitle,
@@ -1251,7 +1197,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     // Option lists are read from the latest render closure; control polls
     // every 450ms re-run this effect and keep the overlay state fresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, control, upscaleMode, nightOn, fullscreen, ended, skipIntervals, countdown, advancing, episodePercents, pipOn, hud]);
+  }, [engine, control, upscaleMode, nightOn, fullscreen, ended, skipIntervals, countdown, advancing, episodePercents, pipOn, hud, skipAutoLeft, autoSkipEnabled, autoplayNext, nextMeta]);
 
   useEffect(() => {
     if (engine !== "native") return;
@@ -1335,6 +1281,19 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           case "repeat":
             repeat();
             break;
+          case "setting": {
+            const settingKey =
+              typeof action.key === "string" ? action.key : "";
+            if (
+              settingKey === "auto_skip_intro" ||
+              settingKey === "autoplay_next"
+            ) {
+              void settings
+                .update(settingKey, action.value === true ? "true" : "false")
+                .catch(() => undefined);
+            }
+            break;
+          }
           case "subloadfile":
             void loadSubFile();
             break;
@@ -1887,6 +1846,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       seek(target);
     }
   }, [seek]);
+  skipIntroRef.current = skipIntro;
 
   const setVolume = useCallback(
     (value: number, flash = false) => {
@@ -2267,14 +2227,19 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     });
   }, []);
 
-  /* ------------------------------------------------------------ AniSkip */
+  /* ---------------------------------------- skip segments (multi-source) */
+  // One resolver for every skip timing source: AniSkip (anime, submitted
+  // reference cut), IntroDB (community database of intro/recap/outro
+  // timestamps by IMDb id — works for live-action series too) and
+  // embedded MKV chapters. Each candidate is verified against THIS
+  // stream's actual duration; mismatched cuts are discarded instead of
+  // placing a skip button at wrong timestamps.
   useEffect(() => {
     if (!playback.episode || control.duration <= 0) return;
     if (engine === "probing") return;
     const key = `${playback.media.id}:${playback.season ?? 0}:${playback.episode}`;
     // Refetch when the settled duration differs materially from the
-    // duration the last fetch used (early duration estimates in mpv/HLS
-    // can be off; AniSkip matching is duration-sensitive).
+    // duration the last fetch used (early estimates in mpv/HLS can be off).
     const fetchedFor = Math.round(control.duration);
     if (
       skipFetchedKey.current === key &&
@@ -2284,46 +2249,154 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     }
     skipFetchedKey.current = key;
     skipFetchedDur.current = fetchedFor;
-    // New episode: drop the previous episode's intervals immediately so
-    // a stale skip button can never show for footage it does not describe.
+    // New episode: drop the previous episode's timings immediately so a
+    // stale skip button can never show for footage it does not describe.
+    setSkipCandidates([]);
+    setChapterCandidates([]);
     setSkipIntervals([]);
+    chaptersKeyRef.current = null;
     let active = true;
     let retryTimer: number | undefined;
-    const finish = (intervals: SkipInterval[]) => {
+    const finish = (candidates: SkipCandidate[]) => {
       if (!active) return;
-      if (intervals.length > 0) {
-        // Scale from the AniSkip reference cut to THIS stream's actual
-        // duration (read live — it may have settled since fetch start);
-        // a mismatched cut yields [] and chapters/heuristic take over.
-        setSkipIntervals(scaleSkipIntervals(intervals, controlRef.current.duration));
-        return;
-      }
-      // Empty result: AniList/AniSkip misses are often transient (or the
-      // first duration estimate was off) — retry once after a pause
-      // instead of never showing the skip button for this episode.
-      if (skipRetryKey.current !== key) {
+      setSkipCandidates(candidates);
+      // Empty result: AniList/AniSkip/IntroDB misses are often transient
+      // (or the first duration estimate was off) — retry once after a
+      // pause instead of never showing the skip button for this episode.
+      if (candidates.length === 0 && skipRetryKey.current !== key) {
         skipRetryKey.current = key;
         skipFetchedKey.current = null;
         retryTimer = window.setTimeout(() => {
           if (active) setSkipNonce((value) => value + 1);
-        }, 4000);
+        }, 5000);
       }
     };
-    api
+    const season = playback.season ?? 1;
+    const imdbId = playback.media.imdbId ?? "";
+    const aniSkip = api
       .skipTimes({
         title: playback.media.title,
         originalTitle: playback.media.originalTitle,
         episode: playback.episode,
-        season: playback.season ?? 1,
+        season,
         duration: control.duration,
       })
-      .then(finish)
-      .catch(() => finish([]));
+      .then((list) =>
+        list.flatMap((item): SkipCandidate[] => {
+          const kind = skipKind(item.kind);
+          if (!kind) return [];
+          return [
+            {
+              kind,
+              start: item.start,
+              end: item.end,
+              source: "aniskip",
+              confidence: 0.92,
+              refDuration: item.episodeLength ?? undefined,
+            },
+          ];
+        }),
+      )
+      .catch(() => [] as SkipCandidate[]);
+    // Playback started from Continue Watching / Library carries no
+    // imdbId (the DB schema has no such column), so IntroDB silently
+    // never applied to resumed episodes. Resolve it from TMDB details
+    // (external_ids) on demand instead of requiring Details-page entry.
+    const introDb: Promise<SkipCandidate[]> = (async (): Promise<
+      SkipCandidate[]
+    > => {
+      let resolvedImdb = imdbId;
+      if (!resolvedImdb && playback.media.id) {
+        try {
+          const det = await api.details(
+            playback.media.mediaType,
+            playback.media.id,
+          );
+          resolvedImdb = det.imdbId ?? "";
+        } catch {
+          resolvedImdb = "";
+        }
+      }
+      if (!resolvedImdb) return [];
+      const isMovie =
+        playback.media.mediaType === "movie" || !playback.episode;
+      const list = await api
+        .skipIntroDb(
+          isMovie
+            ? { imdbId: resolvedImdb, isMovie: true }
+            : {
+                imdbId: resolvedImdb,
+                season,
+                episode: playback.episode,
+              },
+        )
+        .catch(() => [] as SkipInterval[]);
+      return list.flatMap((item): SkipCandidate[] => {
+        const kind = skipKind(item.kind);
+        if (!kind) return [];
+        return [
+          {
+            kind,
+            start: item.start,
+            end: item.end,
+            source: "introdb",
+            confidence: 0.86,
+          },
+        ];
+      });
+    })();
+    // Timings embedded in the stream itself (AniLibria episode metadata)
+    // describe this exact cut — highest-trust candidates alongside AniSkip.
+    const providerTimings: SkipCandidate[] = [];
+    const ps = playback.stream;
+    if (
+      ps.introStart != null &&
+      ps.introEnd != null &&
+      ps.introEnd > ps.introStart
+    ) {
+      providerTimings.push({
+        kind: "op",
+        start: ps.introStart,
+        end: ps.introEnd,
+        source: "provider",
+        confidence: 0.92,
+      });
+    }
+    if (
+      ps.outroStart != null &&
+      ps.outroEnd != null &&
+      ps.outroEnd > ps.outroStart
+    ) {
+      providerTimings.push({
+        kind: "ed",
+        start: ps.outroStart,
+        end: ps.outroEnd,
+        source: "provider",
+        confidence: 0.92,
+      });
+    }
+    void Promise.all([aniSkip, introDb]).then(([fromAniSkip, fromIntroDb]) =>
+      finish([...fromAniSkip, ...fromIntroDb, ...providerTimings]),
+    );
     return () => {
       active = false;
       if (retryTimer) window.clearTimeout(retryTimer);
     };
   }, [playback, engine, control.duration, skipNonce]);
+
+  // Resolve every candidate set against the actual duration. Chapter
+  // candidates arrive asynchronously from the state poll, so this is a
+  // separate effect rather than being folded into the fetch above.
+  useEffect(() => {
+    if (control.duration <= 0) return;
+    const resolved = resolveSkipIntervals(
+      [...skipCandidates, ...chapterCandidates],
+      control.duration,
+    );
+    setSkipIntervals((previous) =>
+      intervalsEqual(previous, resolved) ? previous : resolved,
+    );
+  }, [skipCandidates, chapterCandidates, control.duration]);
 
   const toggleFullscreen = useCallback(async () => {
     fullscreenToggleSeq.current += 1;
@@ -2480,8 +2553,100 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   }, [pipOn, control.videoWidth, control.videoHeight]);
 
   /* -------------------------------------------------------------- autoplay */
-  const autoplayNext = settings.getBool("autoplay_next", true);
   const canNext = Boolean(playback.next);
+
+  /** Segment currently on screen (from any source). */
+  const currentSkip = useMemo(
+    () =>
+      ended
+        ? undefined
+        : skipIntervals.find(
+            (interval) =>
+              control.time >= interval.start - 2 && control.time <= interval.end,
+          ),
+    [ended, skipIntervals, control.time],
+  );
+
+  useEffect(() => {
+    if (!ended || !canNext || !playback.season || !playback.episode) {
+      setNextMeta(null);
+      return;
+    }
+    const seasons = playback.seasons ?? [];
+    const neighbour = seasons.length
+      ? episodeNeighbour(seasons, playback.season, playback.episode, 1)
+      : null;
+    if (!neighbour) {
+      setNextMeta(null);
+      return;
+    }
+    setNextMeta({ ...neighbour });
+    let active = true;
+    void api
+      .season(playback.media.id, neighbour.season)
+      .then((list) => {
+        if (!active) return;
+        const episode = list.find(
+          (item) => item.episodeNumber === neighbour.episode,
+        );
+        setNextMeta({
+          ...neighbour,
+          title: episode?.name ?? undefined,
+          still: episode?.still ?? undefined,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [
+    ended,
+    canNext,
+    playback.season,
+    playback.episode,
+    playback.media.id,
+    playback.seasons,
+  ]);
+
+  // Netflix-style auto-skip: while a clickable intro/recap pill is on
+  // screen and playback is running, count down 6 seconds. Pausing freezes
+  // the timer (tea break), seeking away cancels it, clicking the pill
+  // skips immediately. Endings are never auto-cut — only intro/recap.
+  useEffect(() => {
+    const key =
+      currentSkip && currentSkip.kind !== "ed" && !ended && !menuOpen
+        ? `${currentSkip.start}:${currentSkip.end}`
+        : "";
+    if (!autoSkipEnabled || !key) {
+      skipAutoRef.current = { key: "", left: 0, last: 0, fired: false };
+      setSkipAutoLeft(null);
+      return;
+    }
+    if (skipAutoRef.current.key !== key) {
+      skipAutoRef.current = {
+        key,
+        left: AUTO_SKIP_SECONDS,
+        last: performance.now(),
+        fired: false,
+      };
+      setSkipAutoLeft(AUTO_SKIP_SECONDS);
+    }
+    const timer = window.setInterval(() => {
+      const state = skipAutoRef.current;
+      if (state.key !== key || state.fired) return;
+      const now = performance.now();
+      if (!control.paused) {
+        state.left = Math.max(0, state.left - (now - state.last) / 1000);
+        setSkipAutoLeft(state.left);
+        if (state.left <= 0) {
+          state.fired = true;
+          skipIntroRef.current();
+        }
+      }
+      state.last = now;
+    }, 120);
+    return () => window.clearInterval(timer);
+  }, [autoSkipEnabled, currentSkip, ended, control.paused, menuOpen]);
 
   useEffect(() => {
     if (!ended || !canNext || !autoplayNext) {
@@ -2719,41 +2884,21 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     .filter(Boolean)
     .join(" • ");
 
-  const endedBanner =
-    engine === "native" && ended ? (
-      <EndedBanner
-        title={playback.episodeTitle || playback.media.title}
-        countdown={countdown}
-        advancing={advancing}
-        canNext={canNext}
-        onNext={() => void advance()}
-        onRepeat={repeat}
-        onClose={close}
-      />
-    ) : undefined;
-
-  const currentSkip = !ended
-    ? skipIntervals.find(
-        (interval) => control.time >= interval.start - 2 && control.time <= interval.end,
-      )
-    : undefined;
-
-  // Netflix-style big skip pill, floating above the controls (web engine;
-  // the native dock renders its own version from dock state). Shown only
-  // inside a real intro/outro interval from AniSkip or MKV chapters.
+  // Netflix-style skip pill — shared with the native dock. Shows the
+  // auto-skip countdown ring when that setting is on; endings are never
+  // auto-cut, so their pill has no countdown.
+  const skipProgress =
+    skipAutoLeft !== null && currentSkip && currentSkip.kind !== "ed"
+      ? 1 - skipAutoLeft / AUTO_SKIP_SECONDS
+      : 0;
   const skipButton = currentSkip ? (
-    <motion.button
-      type="button"
-      initial={{ opacity: 0, x: 18 }}
-      animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: 12 }}
-      transition={spring}
+    <SkipPill
+      label={skipPillLabel(currentSkip.kind)}
+      seconds={autoSkipEnabled && currentSkip.kind !== "ed" ? skipAutoLeft : null}
+      progress={skipProgress}
       onClick={() => skipIntro()}
-      className="absolute bottom-[124px] right-5 z-30 flex items-center gap-2 rounded-full border border-white/25 bg-white/[0.12] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_16px_40px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl backdrop-saturate-150 transition hover:bg-white/[0.20] active:scale-[0.97]"
-    >
-      <SkipForward size={15} />
-      Пропустить {currentSkip.kind === "ed" ? "эндинг" : "интро"}
-    </motion.button>
+      className="absolute bottom-[124px] right-5 z-30"
+    />
   ) : null;
 
   return (
@@ -2973,39 +3118,33 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           )}
 
           {engine === "web" && ended && !webError && (
-            <div className="absolute inset-0 grid place-items-center bg-ink-950/70 p-6 backdrop-blur-sm">
-              <div className="glass-strong w-full max-w-md rounded-3xl p-6 text-center">
-                <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-white/40">
-                  Воспроизведение завершено
-                </p>
-                <h2 className="mt-2 text-[18px] font-semibold tracking-[-0.02em] text-white">
-                  {playback.episodeTitle || playback.media.title}
-                </h2>
-                {canNext && autoplayNext && countdown !== null && (
-                  <p className="mt-1.5 text-[11.5px] text-white/40">
-                    Следующая серия через {countdown} с
-                  </p>
-                )}
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                  {canNext && (
-                    <Button variant="primary" onClick={() => void advance()} disabled={advancing}>
-                      {advancing ? <Spinner size={13} /> : <Play size={13} className="fill-current" />}
-                      Следующая серия
-                    </Button>
-                  )}
-                  <Button variant="soft" onClick={repeat}>
-                    Повторить
-                  </Button>
-                  <Button variant="ghost" onClick={close}>
-                    Закрыть
-                  </Button>
-                </div>
+            <>
+              <div className="pointer-events-none absolute inset-0 z-20 bg-gradient-to-t from-ink-950/90 via-ink-950/30 to-transparent" />
+              <div className="absolute bottom-5 right-5 z-40">
+                <UpNextCard
+                  showTitle={playback.media.title}
+                  episodeLabel={
+                    nextMeta
+                      ? `S${String(nextMeta.season).padStart(2, "0")} E${String(nextMeta.episode).padStart(2, "0")}`
+                      : playback.season && playback.episode
+                        ? `S${String(playback.season).padStart(2, "0")} E${String(playback.episode).padStart(2, "0")}`
+                        : undefined
+                  }
+                  next={nextMeta}
+                  cover={nextMeta?.still ?? playback.media.backdrop}
+                  countdown={countdown}
+                  advancing={advancing}
+                  canNext={canNext}
+                  onNext={() => void advance()}
+                  onRepeat={repeat}
+                  onClose={close}
+                />
               </div>
-            </div>
+            </>
           )}
         </div>
 
-        {engine !== "native" && (
+        {engine !== "native" && !ended && (
         <>
           <AnimatePresence>{skipButton}</AnimatePresence>
           <PlayerHud hud={hud} />
@@ -3040,7 +3179,6 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         canPrev={Boolean(playback.prev)}
         onPrev={() => void goPrev()}
         fullscreen={fullscreen}
-        banner={endedBanner}
         upscaleValue={upscaleMode}
         nightOn={nightOn}
         onUpscale={applyUpscale}
@@ -3068,6 +3206,14 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         onSubLoadUrl={(url) => void loadSubUrl(url)}
         subStyle={subStyle}
         onSubStyle={patchSubStyle}
+        autoSkipIntro={autoSkipEnabled}
+        autoplayNext={autoplayNext}
+        onAutoSkipChange={(value) =>
+          void settings.update("auto_skip_intro", value ? "true" : "false")
+        }
+        onAutoplayChange={(value) =>
+          void settings.update("autoplay_next", value ? "true" : "false")
+        }
           />
         </div>
         </>

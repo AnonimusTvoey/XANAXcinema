@@ -661,7 +661,15 @@ pub fn hide_overlay_unless_foreground(app: &AppHandle) {
             let main_topmost = main
                 .map(|h| GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & 0x0000_0008 != 0)
                 .unwrap_or(false);
-            if !main_topmost && Some(foreground) != main && Some(foreground) != overlay {
+            // A NULL foreground (window lock / focus momentarily lost to
+            // the shell) is UNKNOWN — hide only when a real other window
+            // owns the foreground, otherwise the dock died permanently.
+            let foreground_unknown = foreground.is_null();
+            if !main_topmost
+                && !foreground_unknown
+                && Some(foreground) != main
+                && Some(foreground) != overlay
+            {
                 hide_overlay(&app2);
             }
         }
@@ -912,9 +920,16 @@ impl MpvState {
                         None => true,
                     };
                     let foreground = GetForegroundWindow();
+                    // GetForegroundWindow() can legitimately return NULL
+                    // (focus momentarily on the shell/another desktop, UAC,
+                    // a fullscreen exclusive app, or the foreground lock
+                    // dropping). Treat that as UNKNOWN, not "someone else":
+                    // hiding the dock on NULL permanently killed the
+                    // controls until the player was relaunched.
+                    let foreground_unknown = foreground.is_null();
                     let ours =
                         Some(foreground) == main || Some(foreground) == Some(overlay);
-                    if main_hidden || !ours {
+                    if main_hidden || (!ours && !foreground_unknown) {
                         if IsWindowVisible(overlay) != 0 {
                             ShowWindow(overlay, SW_HIDE);
                         }

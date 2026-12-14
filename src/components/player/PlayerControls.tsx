@@ -16,6 +16,7 @@ import {
   Plus,
   RotateCcw,
   RotateCw,
+  Settings2,
   SkipBack,
   SkipForward,
   Subtitles,
@@ -123,6 +124,11 @@ interface PlayerControlsProps {
   onSubLoadUrl?: (url: string) => void;
   /** PiP only: close the player entirely back to the main app. */
   onClose?: () => void;
+  /** Player settings popover: auto-skip intro / autoplay next. */
+  autoSkipIntro?: boolean;
+  autoplayNext?: boolean;
+  onAutoSkipChange?: (value: boolean) => void;
+  onAutoplayChange?: (value: boolean) => void;
 }
 
 const speeds = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -177,6 +183,10 @@ export function PlayerControls({
   onSubLoadFile,
   onSubLoadUrl,
   onClose,
+  autoSkipIntro,
+  autoplayNext,
+  onAutoSkipChange,
+  onAutoplayChange,
 }: PlayerControlsProps) {
   const [drag, setDrag] = useState<number | null>(null);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
@@ -239,7 +249,15 @@ export function PlayerControls({
   }, [commitDrag]);
 
   return (
-    <div className="relative z-20 shrink-0 px-2 pb-2 pt-1">
+    <div
+      // Clicks anywhere inside the control card (padding, time labels,
+      // empty space between buttons) must never reach the video surface:
+      // they used to be treated as a "tap" and toggled pause right after
+      // a seek-bar click. data-no-toggle also covers the shared handlers.
+      data-no-toggle
+      onClick={(event) => event.stopPropagation()}
+      className="relative z-20 shrink-0 px-2 pb-2 pt-1"
+    >
       <div className="rounded-[22px] border border-white/[0.12] bg-ink-950/40 px-3 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_18px_50px_-20px_rgba(0,0,0,0.85)] backdrop-blur-2xl backdrop-saturate-150">
         {banner && <div className="mb-2">{banner}</div>}
 
@@ -574,6 +592,16 @@ export function PlayerControls({
               </button>
             )}
 
+            {!compact && onAutoSkipChange && (
+              <PlayerSettingsButton
+                autoSkipIntro={Boolean(autoSkipIntro)}
+                autoplayNext={Boolean(autoplayNext)}
+                onAutoSkipChange={onAutoSkipChange}
+                onAutoplayChange={onAutoplayChange}
+                onMenuOpenChange={onMenuOpenChange}
+              />
+            )}
+
             {!compact && (
               <Button
                 size="iconSm"
@@ -903,6 +931,335 @@ export function EndedBanner({
         Закрыть
       </Button>
     </div>
+  );
+}
+
+export interface UpNextEpisode {
+  season: number;
+  episode: number;
+  title?: string;
+  still?: string;
+}
+
+/** Netflix-style "up next" card shown at the end of an episode. Replaces
+    the old centered modal: the finished episode stays visible behind a
+    cinematic scrim, while the next episode (cover, number, title) and a
+    countdown sit in the corner with one-tap actions. */
+export function UpNextCard({
+  showTitle,
+  episodeLabel,
+  next,
+  cover,
+  countdown,
+  countdownTotal = 7,
+  advancing,
+  canNext,
+  onNext,
+  onRepeat,
+  onClose,
+  className,
+}: {
+  showTitle: string;
+  episodeLabel?: string;
+  next: UpNextEpisode | null;
+  cover?: string | null;
+  countdown: number | null;
+  countdownTotal?: number;
+  advancing: boolean;
+  canNext: boolean;
+  onNext: () => void;
+  onRepeat: () => void;
+  onClose: () => void;
+  className?: string;
+}) {
+  const fraction =
+    countdown !== null && countdownTotal > 0
+      ? Math.max(0, Math.min(1, 1 - countdown / countdownTotal))
+      : 0;
+  const radius = 13;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 26, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: 18, scale: 0.98 }}
+      transition={spring}
+      data-no-toggle
+      className={cn(
+        "pointer-events-auto w-[430px] max-w-[calc(100vw-24px)] overflow-hidden rounded-[26px] border border-white/[0.14] bg-[rgba(13,13,17,0.88)] shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_30px_80px_-20px_rgba(0,0,0,0.95)] backdrop-blur-2xl backdrop-saturate-150",
+        className,
+      )}
+    >
+      <div className="relative h-[142px] w-full overflow-hidden">
+        {cover ? (
+          <img
+            src={cover}
+            alt=""
+            className="h-full w-full object-cover"
+            draggable={false}
+          />
+        ) : (
+          <div className="h-full w-full bg-gradient-to-br from-indigo-500/25 via-ink-950 to-ink-950" />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-[rgba(13,13,17,0.97)] via-[rgba(13,13,17,0.35)] to-transparent" />
+        <div className="absolute left-4 top-3 flex items-center gap-2">
+          <span className="rounded-full border border-white/20 bg-white/[0.12] px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.18em] text-white/85 backdrop-blur-xl">
+            Далее
+          </span>
+          {episodeLabel && (
+            <span className="rounded-full bg-black/35 px-2 py-1 text-[9.5px] font-medium tabular-nums text-white/65 backdrop-blur-xl">
+              {episodeLabel}
+            </span>
+          )}
+        </div>
+        <div className="absolute inset-x-4 bottom-3">
+          <p className="truncate text-[10px] font-medium uppercase tracking-[0.16em] text-white/45">
+            {showTitle}
+          </p>
+          <h3 className="mt-0.5 truncate text-[17px] font-semibold tracking-[-0.02em] text-white">
+            {canNext
+              ? next?.title || "Следующая серия"
+              : "Воспроизведение завершено"}
+          </h3>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-3 px-4 pb-4 pt-3">
+        <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/[0.14] bg-white/[0.07] text-white">
+          {canNext && countdown !== null ? (
+            <>
+              <svg
+                viewBox="0 0 30 30"
+                className="absolute inset-0 -rotate-90"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="15"
+                  cy="15"
+                  r={radius}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.16)"
+                  strokeWidth="2"
+                />
+                <circle
+                  cx="15"
+                  cy="15"
+                  r={radius}
+                  fill="none"
+                  stroke="white"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={circumference * (1 - fraction)}
+                  className="transition-[stroke-dashoffset] duration-300 ease-linear"
+                />
+              </svg>
+              <span className="text-[12px] font-semibold tabular-nums">
+                {countdown}
+              </span>
+            </>
+          ) : (
+            <SkipForward size={16} />
+          )}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[12px] font-medium text-white/90">
+            {canNext
+              ? countdown !== null
+                ? "Следующая серия"
+                : "Автопереход выключен"
+              : "Что дальше?"}
+          </p>
+          <p className="text-[10.5px] text-white/40">
+            {canNext
+              ? countdown !== null
+                ? `Начнётся через ${countdown} с`
+                : "Нажмите «Смотреть», чтобы продолжить"
+              : "Повторите серию или закройте плеер"}
+          </p>
+        </div>
+        {canNext && (
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={onNext}
+            disabled={advancing}
+            className="h-9 shrink-0 rounded-xl px-4"
+          >
+            {advancing ? (
+              <Spinner size={12} />
+            ) : (
+              <Play size={12} className="fill-current" />
+            )}
+            Смотреть
+          </Button>
+        )}
+        <button
+          type="button"
+          onClick={onRepeat}
+          title="Повторить серию"
+          aria-label="Повторить серию"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/[0.10] bg-white/[0.05] text-white/65 transition hover:bg-white/[0.11] hover:text-white active:scale-95"
+        >
+          <RotateCcw size={14} />
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          title="Закрыть плеер"
+          aria-label="Закрыть плеер"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/[0.10] bg-white/[0.05] text-white/65 transition hover:bg-white/[0.11] hover:text-white active:scale-95"
+        >
+          <X size={14} />
+        </button>
+      </div>
+    </motion.div>
+  );
+}
+
+/** Player settings popover (gear). Kept inside PlayerControls so the dock
+    and the web player share one implementation; every switch persists via
+    the settings store in the main window. */
+function PlayerSettingsButton({
+  autoSkipIntro,
+  autoplayNext,
+  onAutoSkipChange,
+  onAutoplayChange,
+  onMenuOpenChange,
+}: {
+  autoSkipIntro: boolean;
+  autoplayNext: boolean;
+  onAutoSkipChange: (value: boolean) => void;
+  onAutoplayChange?: (value: boolean) => void;
+  onMenuOpenChange?: (open: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const notifyRef = useRef(onMenuOpenChange);
+  notifyRef.current = onMenuOpenChange;
+
+  useEffect(() => {
+    notifyRef.current?.(open);
+  }, [open]);
+
+  useEffect(() => {
+    return () => notifyRef.current?.(false);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.code === "Escape" || event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={wrapper} className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        title="Настройки плеера"
+        aria-label="Настройки плеера"
+        className={cn(
+          "grid h-8 w-8 place-items-center rounded-xl transition hover:bg-white/[0.07] hover:text-white active:scale-95",
+          open ? "bg-white/[0.12] text-white" : "text-white/55",
+        )}
+      >
+        <Settings2 size={15} />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: 6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.98 }}
+            transition={spring}
+            data-no-toggle
+            className="absolute bottom-full right-0 z-[90] mb-2 w-[292px] rounded-[24px] border border-white/[0.14] bg-[rgba(22,22,28,0.86)] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_24px_60px_-16px_rgba(0,0,0,0.85)] backdrop-blur-2xl backdrop-saturate-150"
+          >
+            <p className="mb-2.5 text-[9.5px] font-semibold uppercase tracking-[0.18em] text-white/40">
+              Воспроизведение
+            </p>
+            <SettingsSwitch
+              label="Автопропуск интро"
+              hint="Через 6 секунд, если не нажать кнопку"
+              checked={autoSkipIntro}
+              onChange={onAutoSkipChange}
+            />
+            {onAutoplayChange && (
+              <SettingsSwitch
+                label="Автопереход серий"
+                hint="Следующая серия в конце эпизода"
+                checked={autoplayNext}
+                onChange={onAutoplayChange}
+              />
+            )}
+            <p className="mt-3 border-t border-white/[0.08] pt-2.5 text-[10px] leading-relaxed text-white/35">
+              Тайминги интро и эндинга берутся из IntroDB, AniSkip и глав
+              файла и проверяются по длительности видео.
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function SettingsSwitch({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="mb-1.5 flex w-full items-center gap-3 rounded-2xl px-1.5 py-2 text-left transition hover:bg-white/[0.05]"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-[12px] font-medium text-white/85">
+          {label}
+        </span>
+        <span className="block text-[10px] leading-snug text-white/35">
+          {hint}
+        </span>
+      </span>
+      <span
+        className={cn(
+          "relative h-[22px] w-[38px] shrink-0 rounded-full border transition-colors",
+          checked
+            ? "border-white/30 bg-white/85"
+            : "border-white/15 bg-white/[0.10]",
+        )}
+      >
+        <span
+          className={cn(
+            "absolute top-1/2 h-[16px] w-[16px] -translate-y-1/2 rounded-full transition-all",
+            checked
+              ? "left-[18px] bg-ink-950"
+              : "left-[3px] bg-white/60",
+          )}
+        />
+      </span>
+    </button>
   );
 }
 

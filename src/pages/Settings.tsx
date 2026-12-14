@@ -415,6 +415,16 @@ export function Settings() {
             />
           </Row>
 
+          <Row
+            label="Автопропуск интро"
+            hint="Через 6 секунд, если не нажать кнопку"
+          >
+            <Switch
+              checked={get("auto_skip_intro", "true") !== "false"}
+              onChange={(value) => saveBool("auto_skip_intro", value)}
+            />
+          </Row>
+
           <div className="border-t border-white/[0.05] py-3">
             <label className="label">Дополнительные аргументы mpv</label>
             <div className="mt-2 flex gap-2">

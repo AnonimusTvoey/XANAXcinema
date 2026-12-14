@@ -15,6 +15,83 @@ const API: &str = "https://kodik-api.com/search";
 
 pub struct Kodik;
 
+impl Kodik {
+    async fn search_via_shikimori(
+        &self,
+        ctx: &ProviderCtx,
+        query: &SearchQuery,
+    ) -> Result<Vec<ProviderMatch>> {
+        let mut spellings: Vec<String> = Vec::new();
+        for cand in [
+            query.original_title.trim(),
+            query.title.trim(),
+        ] {
+            if !cand.is_empty() && !spellings.iter().any(|s| s == cand) {
+                spellings.push(cand.to_string());
+            }
+        }
+        let mut matches: Vec<ProviderMatch> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut last_error: Option<anyhow::Error> = None;
+        for story in &spellings {
+            let url = format!(
+                "https://shikimori.one/api/anime?search={}&limit=10",
+                urlencoding::encode(story)
+            );
+            let value = match util::fetch_json(&ctx.http, &url, None).await {
+                Ok(v) => v,
+                Err(error) => {
+                    last_error = Some(error);
+                    continue;
+                }
+            };
+            let Some(results) = value.as_array() else {
+                continue;
+            };
+            for item in results {
+                let Some(id) = item.get("id").and_then(Value::as_i64) else {
+                    continue;
+                };
+                let url = format!("https://kodik.tv/mini?shikimoriID={id}");
+                if !seen.insert(url.clone()) {
+                    continue;
+                }
+                let title = json_string(item, "/russian")
+                    .or_else(|| json_string(item, "/name"))
+                    .unwrap_or_else(|| query.title.clone());
+                let year = item
+                    .get("year")
+                    .map(|v| match v {
+                        Value::Number(n) => n.to_string(),
+                        Value::String(s) => s.clone(),
+                        _ => String::new(),
+                    })
+                    .filter(|y| !y.is_empty());
+                let poster = json_string(item, "/image/original")
+                    .map(|src| util::absolutize("https://shikimori.one", &src));
+                let note = json_string(item, "/name");
+                matches.push(ProviderMatch {
+                    id: url.clone(),
+                    title,
+                    url,
+                    year,
+                    poster,
+                    note,
+                });
+            }
+            if !matches.is_empty() {
+                break;
+            }
+        }
+        if matches.is_empty() {
+            if let Some(error) = last_error {
+                return Err(error);
+            }
+        }
+        Ok(matches)
+    }
+}
+
 fn translation_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -34,7 +111,7 @@ impl VideoProvider for Kodik {
         "#a78bfa"
     }
     fn description(&self) -> &'static str {
-        "Аниме и сериалы: русские, украинские озвучки и субтитры. Нужен токен Kodik."
+        "Аниме и сериалы: русские, украинские озвучки и субтитры. Без токена — виджет Kodik по Shikimori ID, с токеном — прямые HLS-ссылки."
     }
 
     async fn search(
@@ -44,9 +121,12 @@ impl VideoProvider for Kodik {
     ) -> Result<Vec<ProviderMatch>> {
         let token = ctx.setting("kodik_token", "");
         if token.trim().is_empty() {
-            // Unconfigured is not "offline": empty success lets the UI
-            // show a neutral 0 instead of a dead-source badge.
-            return Ok(Vec::new());
+            // Token-less fallback: resolve the title to a Shikimori id
+            // (public API) and hand the Kodik widget embed
+            // (kodik.tv/mini?shikimoriID=…) to the web player. Without
+            // this, Kodik — the largest RU anime dub aggregator — was
+            // dead for everyone without a personal API token.
+            return self.search_via_shikimori(ctx, query).await;
         }
         let mut spellings: Vec<String> = vec![query.title.trim().to_string()];
         let original = query.original_title.trim();
@@ -122,7 +202,21 @@ impl VideoProvider for Kodik {
     }
 
     async fn translations(&self, ctx: &ProviderCtx, url: &str) -> Result<Vec<Translation>> {
-        let html = util::fetch_text(&ctx.http, url, Some("https://kodik.info/")).await?;
+        let target = url.split('#').next().unwrap_or(url);
+        let html = match util::fetch_text(&ctx.http, target, Some("https://kodik.info/")).await {
+            Ok(html) => html,
+            Err(_) => {
+                // Widget/mini pages sometimes refuse plain fetches; the
+                // embed itself still plays in the web player, so hand
+                // back a single default voice instead of failing.
+                return Ok(vec![Translation {
+                    id: url.to_string(),
+                    name: "Kodik".to_string(),
+                    kind: "voice".to_string(),
+                    url: url.to_string(),
+                }]);
+            }
+        };
         let mut names = Vec::new();
         for captures in translation_regex().captures_iter(&html) {
             if let Some(name) = captures.get(1) {

@@ -823,7 +823,7 @@ pub async fn skip_times(state: State<'_, AppState>, payload: SkipRequest) -> Cmd
     }
     for length in lengths {
         let url = format!(
-            "https://api.aniskip.com/v2/skip-times/{mal_id}/{}?types%5B%5D=op&types%5B%5D=ed&episodeLength={length}",
+            "https://api.aniskip.com/v2/skip-times/{mal_id}/{}?types%5B%5D=op&types%5B%5D=ed&types%5B%5D=recap&episodeLength={length}",
             payload.episode
         );
         let Ok(value) = crate::providers::util::fetch_json(&client, &url, None).await else {
@@ -863,6 +863,57 @@ pub async fn skip_times(state: State<'_, AppState>, payload: SkipRequest) -> Cmd
         }
     }
     Ok(Vec::new())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IntroDbRequest {
+    pub imdb_id: String,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    #[serde(default)]
+    pub is_movie: bool,
+}
+
+/// IntroDB (community segment database, SponsorBlock-style): intro /
+/// recap / outro timestamps by IMDb id. Free reads, no key. Any failure
+/// yields an empty list — other resolver sources still apply.
+#[tauri::command]
+pub async fn skip_introdb(state: State<'_, AppState>, payload: IntroDbRequest) -> CmdResult<Vec<SkipInterval>> {
+    let imdb = payload.imdb_id.trim();
+    if imdb.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut url = format!("https://api.introdb.app/segments?imdb_id={imdb}");
+    if payload.is_movie {
+        url.push_str("&is_movie=true");
+    } else if let (Some(season), Some(episode)) = (payload.season, payload.episode) {
+        url.push_str(&format!("&season={season}&episode={episode}"));
+    } else {
+        return Ok(Vec::new());
+    }
+    let client = state.http_client();
+    let Ok(value) = crate::providers::util::fetch_json(&client, &url, None).await else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for (field, kind) in [("intro", "op"), ("recap", "recap"), ("outro", "ed")] {
+        let Some(seg) = value.get(field) else { continue };
+        if seg.is_null() {
+            continue;
+        }
+        let start = seg.get("start_sec").and_then(Value::as_f64).unwrap_or(-1.0);
+        let end = seg.get("end_sec").and_then(Value::as_f64).unwrap_or(-1.0);
+        if end > start && start >= 0.0 {
+            out.push(SkipInterval {
+                kind: kind.to_string(),
+                start,
+                end,
+                episode_length: None,
+            });
+        }
+    }
+    Ok(out)
 }
 
 #[tauri::command]

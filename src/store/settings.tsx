@@ -17,6 +17,7 @@ const FALLBACK_SETTINGS: Record<string, string> = {
   default_quality: "1080p",
   prefer_native: "true",
   autoplay_next: "true",
+  auto_skip_intro: "true",
   close_to_tray: "true",
   doh_enabled: "true",
   player_volume: "90",

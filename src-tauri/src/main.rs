@@ -201,6 +201,7 @@ fn main() {
             commands::update_run_installer,
             commands::torrserver_start,
             commands::skip_times,
+            commands::skip_introdb,
             commands::health_check,
             commands::cache_size,
             commands::cache_clear,

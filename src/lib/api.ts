@@ -176,6 +176,12 @@ export const api = {
     season?: number;
     duration?: number;
   }) => call<SkipInterval[]>("skip_times", { payload }),
+  skipIntroDb: (payload: {
+    imdbId: string;
+    season?: number;
+    episode?: number;
+    isMovie?: boolean;
+  }) => call<SkipInterval[]>("skip_introdb", { payload }),
   healthCheck: () => call<HealthItem[]>("health_check"), // pre-flight monitor
 
   /* window */

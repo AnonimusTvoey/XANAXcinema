@@ -46,6 +46,16 @@ export function formatTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
+/** Russian pluralization: pick the correct noun form for a count. */
+export function pluralRu(n: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(Math.floor(n));
+  const mod10 = abs % 10;
+  const mod100 = abs % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
+
 export function formatRuntime(minutes?: number | null): string {
   if (!minutes || minutes <= 0) return "";
   const h = Math.floor(minutes / 60);
@@ -203,6 +213,8 @@ export type VoiceLang = "uk" | "ru" | "original" | "sub" | "voice";
 const KNOWN_STUDIOS: { match: RegExp; lang: VoiceLang; display: string }[] = [
   { match: /тв[- ]?3|tv[- ]?3/, lang: "ru", display: "ТВ-3" },
   { match: /universal\s*russia/, lang: "ru", display: "Universal Russia" },
+  { match: /anilibria/, lang: "ru", display: "AniLibria" },
+  { match: /anidub/, lang: "ru", display: "AniDUB" },
   { match: /lostfilm/, lang: "ru", display: "LostFilm" },
   { match: /baibako/, lang: "ru", display: "BaibaKo" },
   { match: /tvshows/, lang: "ru", display: "TVShows" },

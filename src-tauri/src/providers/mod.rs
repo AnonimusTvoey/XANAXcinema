@@ -1,3 +1,5 @@
+pub mod anidub;
+pub mod anilibria;
 pub mod alloha;
 pub mod collaps;
 pub mod eneyida;
@@ -70,6 +72,17 @@ pub struct StreamLink {
     pub subtitles: Vec<Subtitle>,
     pub label: Option<String>,
     pub hdr: bool,
+    /// Provider-supplied intro/outro timings (seconds, AniLibria episode
+    /// metadata). Fed into the frontend skip resolver as high-confidence
+    /// candidates; absent for every other provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intro_start: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intro_end: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outro_start: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outro_end: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -195,6 +208,8 @@ impl ProviderRegistry {
                 Arc::new(uakino::Uakino),
                 Arc::new(eneyida::Eneyida),
                 Arc::new(kodik::Kodik),
+                Arc::new(anilibria::AniLibria),
+                Arc::new(anidub::AniDub),
                 Arc::new(alloha::Alloha),
                 Arc::new(collaps::Collaps),
                 Arc::new(kinobox::Vibix),
@@ -414,6 +429,10 @@ pub fn make_stream(
         subtitles,
         label: None,
         hdr: util::is_hdr(url),
+        intro_start: None,
+        intro_end: None,
+        outro_start: None,
+        outro_end: None,
     }
 }
 
