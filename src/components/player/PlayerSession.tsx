@@ -1840,9 +1840,16 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   }, [update]);
 
   const seek = useCallback(
-    (value: number) => {
+    (value: number, opts?: { flash?: boolean }) => {
       const duration = controlRef.current.duration;
       const target = clamp(value, 0, Math.max(duration, 0));
+      // Single flash point for EVERY seek path (buttons, keys, scrub
+      // bar, intro skip): the HUD shows the ACTUAL clamped delta, so
+      // the user (and tests) can see exactly where a seek lands.
+      if (opts?.flash !== false) {
+        const delta = Math.round(target - controlRef.current.time);
+        if (delta !== 0) flashHud({ kind: "seek", delta });
+      }
       setEnded(false);
       setCountdown(null);
       suppressEndedUntil.current = Date.now() + 1600;
@@ -1857,15 +1864,15 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         update({ time: target });
       }
     },
-    [update],
+    [update, flashHud],
   );
 
   const skip = useCallback(
     (delta: number) => {
-      flashHud({ kind: "seek", delta });
+      // Flash lives in seek() now (actual clamped delta).
       seek(controlRef.current.time + delta);
     },
-    [seek, flashHud],
+    [seek],
   );
 
   /** Skip to the end of the detected intro/outro (AniSkip data or MKV
@@ -1877,10 +1884,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     );
     if (interval) {
       const target = interval.end + 0.5;
-      flashHud({ kind: "seek", delta: Math.round(target - timeNow) });
       seek(target);
     }
-  }, [seek, flashHud]);
+  }, [seek]);
 
   const setVolume = useCallback(
     (value: number, flash = false) => {
