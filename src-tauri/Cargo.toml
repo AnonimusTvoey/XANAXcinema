@@ -1,6 +1,6 @@
 [package]
 name = "xanax-cinema"
-version = "1.0.3"
+version = "1.0.4"
 description = "XANAX Cinema — native desktop cinema"
 authors = ["XANAX"]
 edition = "2021"

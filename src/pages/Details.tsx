@@ -1092,6 +1092,91 @@ export function Details() {
         }
       };
 
+      /** Search-based episode builder for sources that cannot jump
+          directly (embed providers like VidSrc, or playback started
+          without provider context): fresh source search for the target
+          episode, autopick dub/streams, same Playback shape. This is
+          what makes "Следующая серия" and the episode picker exist for
+          EVERY series playback, not only jumpable providers. */
+      const buildViaSearch = async (
+        ts: number,
+        te: number,
+      ): Promise<Playback | null> => {
+        try {
+          const searched = await runSearch(ts, te);
+          if (!searched?.length) return null;
+          const candidates = searched
+            .filter((status) => status.ok && status.matches.length > 0)
+            .flatMap((status) =>
+              status.matches.map((match) => ({
+                status,
+                match,
+                score: scoreStatusMatch(status, match),
+              })),
+            )
+            .sort((a, b) => b.score - a.score);
+          let attempts = 0;
+          for (const cand of candidates) {
+            if (attempts >= 4) break;
+            if (
+              (cand.status.provider === "torrserver" ||
+                cand.status.provider === "torrentsearch") &&
+              !(await checkTorrServer())
+            ) {
+              continue;
+            }
+            attempts += 1;
+            const trs = await api
+              .providerTranslations(cand.status.provider, cand.match.url)
+              .catch(() => [] as Translation[]);
+            const storedVoice = latestProgress?.voice;
+            const tr =
+              (storedVoice ? trs.find((t) => t.name === storedVoice) : undefined) ??
+              pickTranslation(trs);
+            if (!tr) continue;
+            const fetched = await fetchStreams(
+              cand.status.provider,
+              tr.url || cand.match.url,
+              ts,
+              te,
+            );
+            if (!fetched.length) continue;
+            const best = pickBestStream(fetched, get("default_quality", "1080p"));
+            let title: string | undefined;
+            try {
+              const items = await api.season(tmdbId, ts);
+              title =
+                items.find((item) => item.episodeNumber === te)?.name || undefined;
+            } catch {
+              title = undefined;
+            }
+            const navNext = episodeNeighbour(seasonList, ts, te, 1);
+            const navPrev = episodeNeighbour(seasonList, ts, te, -1);
+            return {
+              media,
+              stream: { ...best, voice: tr.name },
+              streams: fetched,
+              alternates: undefined,
+              startedAt: resumeFor(ts, te)?.position ?? 0,
+              season: ts,
+              episode: te,
+              episodeTitle: title,
+              seasons: seasonList,
+              next: navNext
+                ? () => buildViaSearch(navNext.season, navNext.episode)
+                : undefined,
+              prev: navPrev
+                ? () => buildViaSearch(navPrev.season, navPrev.episode)
+                : undefined,
+              jumpTo: (js: number, je: number) => buildViaSearch(js, je),
+            };
+          }
+          return null;
+        } catch {
+          return null;
+        }
+      };
+
       const nNext = episodeNeighbour(seasonList, s, e, 1);
       const nPrev = episodeNeighbour(seasonList, s, e, -1);
 
@@ -1106,14 +1191,24 @@ export function Details() {
         episodeTitle,
         seasons: isTv ? seasonList : undefined,
         next:
-          jumpable && nNext
-            ? () => buildEpisode(nNext.season, nNext.episode)
+          isTv && wantsEpisodes && nNext
+            ? () =>
+                jumpable
+                  ? buildEpisode(nNext.season, nNext.episode)
+                  : buildViaSearch(nNext.season, nNext.episode)
             : undefined,
         prev:
-          jumpable && nPrev
-            ? () => buildEpisode(nPrev.season, nPrev.episode)
+          isTv && wantsEpisodes && nPrev
+            ? () =>
+                jumpable
+                  ? buildEpisode(nPrev.season, nPrev.episode)
+                  : buildViaSearch(nPrev.season, nPrev.episode)
             : undefined,
-        jumpTo: jumpable ? (js: number, je: number) => buildEpisode(js, je) : undefined,
+        jumpTo:
+          isTv && wantsEpisodes
+            ? (js: number, je: number) =>
+                jumpable ? buildEpisode(js, je) : buildViaSearch(js, je)
+            : undefined,
       });
       // Player is already open — fill the voice list in the background.
       enrichAlternatesInBackground({
@@ -1146,6 +1241,10 @@ export function Details() {
       get,
       unifiedName,
       isTv,
+      // buildViaSearch (search-based next/prev/jump fallback) reads these:
+      runSearch,
+      checkTorrServer,
+      latestProgress,
     ],
   );
 

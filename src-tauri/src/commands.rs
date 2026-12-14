@@ -717,6 +717,12 @@ pub struct SkipInterval {
     pub kind: String,
     pub start: f64,
     pub end: f64,
+    /// Reference episode length from the AniSkip submission these
+    /// timings belong to (seconds). The frontend scales start/end by
+    /// streamDuration/referenceLength and discards groups from a
+    /// different cut whose length is too far off ours.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub episode_length: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -803,35 +809,60 @@ pub async fn skip_times(state: State<'_, AppState>, payload: SkipRequest) -> Cmd
     let Some(mal_id) = mal_id else {
         return Ok(Vec::new());
     };
-    let length = payload.duration.unwrap_or(0.0).ceil() as i64;
-    let url = format!(
-        "https://api.aniskip.com/v2/skip-times/{mal_id}/{}?types%5B%5D=op&types%5B%5D=ed&episodeLength={length}",
-        payload.episode
-    );
-    let Ok(value) = crate::providers::util::fetch_json(&client, &url, None).await else {
-        return Ok(Vec::new());
-    };
-    let mut intervals = Vec::new();
-    if let Some(results) = value.get("results").and_then(Value::as_array) {
-        for item in results {
-            let kind = item
-                .get("skipType")
-                .and_then(Value::as_str)
-                .unwrap_or("op")
-                .to_string();
-            let get_f64 = |key: &str| {
-                item.pointer(&format!("/interval/{key}"))
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.0)
-            };
-            let start = get_f64("startTime");
-            let end = get_f64("endTime");
-            if end > start {
-                intervals.push(SkipInterval { kind, start, end });
-            }
+    // Duration-verified probing: AniSkip only returns submissions
+    // whose episodeLength matches the requested length, and provider
+    // cuts differ (fan logos, different rips), so query OUR stream
+    // duration first, then common anime episode lengths. Each result
+    // carries its own reference episodeLength for frontend scaling.
+    let ours = payload.duration.unwrap_or(0.0).ceil() as i64;
+    let mut lengths: Vec<i64> = Vec::new();
+    for len in [ours, 1420, 1320, 1440, 1500, 1200] {
+        if len > 0 && !lengths.contains(&len) {
+            lengths.push(len);
         }
     }
-    Ok(intervals)
+    for length in lengths {
+        let url = format!(
+            "https://api.aniskip.com/v2/skip-times/{mal_id}/{}?types%5B%5D=op&types%5B%5D=ed&episodeLength={length}",
+            payload.episode
+        );
+        let Ok(value) = crate::providers::util::fetch_json(&client, &url, None).await else {
+            continue;
+        };
+        let mut intervals = Vec::new();
+        if let Some(results) = value.get("results").and_then(Value::as_array) {
+            for item in results {
+                let kind = item
+                    .get("skipType")
+                    .and_then(Value::as_str)
+                    .unwrap_or("op")
+                    .to_string();
+                let get_f64 = |key: &str| {
+                    item.pointer(&format!("/interval/{key}"))
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0)
+                };
+                let start = get_f64("startTime");
+                let end = get_f64("endTime");
+                let episode_length = item
+                    .get("episodeLength")
+                    .and_then(Value::as_f64)
+                    .filter(|v| *v > 0.0);
+                if end > start {
+                    intervals.push(SkipInterval {
+                        kind,
+                        start,
+                        end,
+                        episode_length,
+                    });
+                }
+            }
+        }
+        if !intervals.is_empty() {
+            return Ok(intervals);
+        }
+    }
+    Ok(Vec::new())
 }
 
 #[tauri::command]

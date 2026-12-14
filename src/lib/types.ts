@@ -325,6 +325,10 @@ export interface SkipInterval {
   kind: string;
   start: number;
   end: number;
+  /** Reference episode length (sec) of the AniSkip submission these
+      timings belong to — used to scale them to our actual stream
+      duration and reject groups from a different cut. */
+  episodeLength?: number;
 }
 
 export interface Playback {

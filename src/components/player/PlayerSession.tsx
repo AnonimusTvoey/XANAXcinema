@@ -78,6 +78,23 @@ let pipRestore: {
   maximized: boolean;
 } | null = null;
 
+/** Set synchronously by the real close paths (close/closePlayerFully)
+    before the store drops playback. Episode switches REMOUNT the
+    session instead — unmount cleanup must only restore PiP geometry /
+    exit fullscreen when this is set, never on remount. */
+let playerSessionClosing = false;
+
+/** Runtime playback preferences that must survive episode remounts
+    (the session component is recreated per episode). Seeded from
+    settings/first session, then kept current by every control update
+    (including the 250ms mpv poll), so a new episode starts with the
+    volume/speed/mute/night state the user actually ended the last one
+    with — not factory defaults. */
+let lastRuntimeVolume: number | null = null;
+let lastRuntimeSpeed = 1;
+let lastRuntimeMuted = false;
+let lastNightOn = false;
+
 /** Restore the pre-PiP window geometry (idempotent, module-level so it
     works from close(), togglePip() and the unmount cleanup alike). */
 async function restorePipWindow() {
@@ -221,6 +238,113 @@ function PlayerLoadingSplash({
   );
 }
 
+/**
+ * Duration-verified AniSkip scaling. AniSkip timings belong to a
+ * specific submitted cut (its episodeLength); provider streams differ
+ * (logos, rip length, PAL speed). Pick the reference group closest to
+ * our actual stream duration, scale it proportionally when within
+ * ±10%, keep absolute timings for near-identical cuts (≤20s delta),
+ * and discard groups from a clearly different cut instead of putting
+ * a skip button at wrong timestamps (chapters/heuristic take over).
+ */
+function scaleSkipIntervals(raw: SkipInterval[], streamDuration: number): SkipInterval[] {
+  if (!raw.length || streamDuration <= 0) return raw;
+  const groups = new Map<number, SkipInterval[]>();
+  for (const iv of raw) {
+    const ref =
+      iv.episodeLength && iv.episodeLength > 0 ? Math.round(iv.episodeLength) : 0;
+    const group = groups.get(ref) ?? [];
+    group.push(iv);
+    groups.set(ref, group);
+  }
+  let best: { ref: number; items: SkipInterval[] } | null = null;
+  for (const [ref, items] of groups) {
+    if (!best || Math.abs(ref - streamDuration) < Math.abs(best.ref - streamDuration)) {
+      best = { ref, items };
+    }
+  }
+  if (!best) return raw;
+  const { ref, items } = best;
+  if (ref === 0) return items;
+  const ratio = streamDuration / ref;
+  if (ratio >= 0.9 && ratio <= 1.1) {
+    return items.map((iv) => ({
+      ...iv,
+      start: iv.start * ratio,
+      end: Math.min(iv.end * ratio, streamDuration),
+    }));
+  }
+  if (Math.abs(streamDuration - ref) <= 20) return items;
+  return [];
+}
+
+/**
+ * Skip ranges from embedded MKV chapters. Titled chapters win
+ * ("Opening"/"Опенинг"/"Ending"…). When titles are useless (numbered
+ * chapters — most fansub rips), fall back to a conservative positional
+ * heuristic: OP = a 25–240s segment in the first quarter (first, or
+ * right after a short cold open) followed by a long body segment;
+ * ED = a 25–300s segment in the final stretch reaching the file end
+ * (or a short credits tail). Only ever produces a pill the user may
+ * click — false positives cost nothing unless clicked.
+ */
+function deriveChapterSkip(
+  chapters: { time: number; title: string }[],
+  duration: number,
+): SkipInterval[] {
+  if (!chapters.length || duration <= 0) return [];
+  const segs = chapters
+    .map((c, i) => ({
+      start: c.time,
+      end: chapters[i + 1]?.time ?? duration,
+      title: c.title.toLowerCase(),
+    }))
+    .filter((s) => s.end > s.start);
+  const titled: SkipInterval[] = [];
+  for (const s of segs) {
+    if (/(opening|intro|опенинг|интро|заставк)/.test(s.title)) {
+      titled.push({ kind: "op", start: s.start, end: s.end });
+    } else if (/(ending|эндинг|концовк|финальн)/.test(s.title)) {
+      titled.push({ kind: "ed", start: s.start, end: s.end });
+    }
+  }
+  if (titled.length) return titled;
+  if (segs.length < 3) return [];
+  const out: SkipInterval[] = [];
+  for (let i = 0; i < segs.length; i += 1) {
+    const s = segs[i];
+    const len = s.end - s.start;
+    const next = segs[i + 1];
+    const prevLen = i > 0 ? segs[i - 1].end - segs[i - 1].start : 0;
+    if (
+      s.start <= duration * 0.25 &&
+      len >= 25 &&
+      len <= 240 &&
+      next &&
+      next.end - next.start >= 300 &&
+      (i === 0 || prevLen <= 180)
+    ) {
+      out.push({ kind: "op", start: s.start, end: s.end });
+      break;
+    }
+  }
+  for (let i = segs.length - 1; i >= 0; i -= 1) {
+    const s = segs[i];
+    const len = s.end - s.start;
+    const next = segs[i + 1];
+    if (
+      s.start >= duration * 0.7 &&
+      len >= 25 &&
+      len <= 300 &&
+      (s.end >= duration - 20 || (next !== undefined && next.end - next.start <= 180))
+    ) {
+      out.push({ kind: "ed", start: s.start, end: s.end });
+      break;
+    }
+  }
+  return out;
+}
+
 function hostBounds(element: HTMLElement | null) {
   if (!element) return null;
   const rect = element.getBoundingClientRect();
@@ -248,9 +372,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     buffered: 0,
     paused: true,
     buffering: true,
-    volume: initialVolume,
-    muted: false,
-    speed: 1,
+    volume: lastRuntimeVolume ?? initialVolume,
+    muted: lastRuntimeMuted,
+    speed: lastRuntimeSpeed,
     audioTracks: [],
     subTracks: [],
     audioId: null,
@@ -262,6 +386,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   });
   const controlRef = useRef(control);
   const update = useCallback((patch: Partial<ControlState>) => {
+    // Track runtime prefs at module level so the NEXT episode's fresh
+    // session (remount) inherits them instead of resetting to defaults.
+    if (typeof patch.volume === "number") lastRuntimeVolume = patch.volume;
+    if (typeof patch.speed === "number") lastRuntimeSpeed = patch.speed;
+    if (typeof patch.muted === "boolean") lastRuntimeMuted = patch.muted;
     setControl((previous) => {
       const next = { ...previous, ...patch };
       controlRef.current = next;
@@ -292,11 +421,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const subLoadPending = useRef<{ before: number } | null>(null);
   const chaptersKeyRef = useRef<string | null>(null);
   const skipRetryKey = useRef<string | null>(null);
-  const [nightOn, setNightOn] = useState(false);
-  const nightOnRef = useRef(false);
+  const [nightOn, setNightOn] = useState(() => lastNightOn);
+  const nightOnRef = useRef(lastNightOn);
   const [skipIntervals, setSkipIntervals] = useState<SkipInterval[]>([]);
   const [skipNonce, setSkipNonce] = useState(0);
   const skipFetchedKey = useRef<string | null>(null);
+  const skipFetchedDur = useRef(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hud, setHud] = useState<Hud | null>(null);
   const hudRef = useRef<Hud | null>(null);
@@ -526,6 +656,18 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       (voice/quality/fallback): the reload must stay paused instead of
       unexpectedly resuming. Consumed by the native/web load effects. */
   const pausedBeforeStreamSwitch = useRef(false);
+  /** Set on unmount: async episode navigation (advance/jump/prev) must
+      not `replace()` playback after the user already closed the player
+      (that reopened it), nor run twice in parallel under key spam. */
+  const disposedRef = useRef(false);
+  const advancingRef = useRef(false);
+  const jumpingRef = useRef(false);
+  useEffect(
+    () => () => {
+      disposedRef.current = true;
+    },
+    [],
+  );
 
   useEffect(() => {
     playbackRef.current = playback;
@@ -628,6 +770,16 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       window.setTimeout(() => pushBoundsRef.current?.(), 800);
       return;
     }
+    playerSessionClosing = true;
+    if (fullscreenRef.current) {
+      fullscreenRef.current = false;
+      setFullscreen(false);
+      if (isTauri()) {
+        void api.winSetFullscreen(false).catch(() => undefined);
+      } else if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => undefined);
+      }
+    }
     if (engineRef.current === "native") {
       void api.playerPause(true).catch(() => undefined);
     } else {
@@ -642,6 +794,16 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     if (pipOnRef.current && isTauri()) {
       setPipOn(false);
       void restorePipWindow();
+    }
+    playerSessionClosing = true;
+    if (fullscreenRef.current) {
+      fullscreenRef.current = false;
+      setFullscreen(false);
+      if (isTauri()) {
+        void api.winSetFullscreen(false).catch(() => undefined);
+      } else if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => undefined);
+      }
     }
     if (engineRef.current === "native") {
       void api.playerPause(true).catch(() => undefined);
@@ -847,6 +1009,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         if (upscaleModeRef.current !== "off") {
           await api.playerUpscale(upscaleModeRef.current).catch(() => undefined);
         }
+        // Night-mode loudness lives in the mpv `af` chain, which does
+        // not survive destroy/init per episode — reapply it (absolute
+        // set in Rust, idempotent).
+        if (lastNightOn) {
+          await api.playerNight(true).catch(() => undefined);
+        }
         const ss = subStyleRef.current;
         await api
           .playerSubStyle({
@@ -953,18 +1121,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
           // would silently produce nothing — forever, if latched.
           if (chaptersKeyRef.current !== chaptersKey && snapshot.duration > 0) {
             chaptersKeyRef.current = chaptersKey;
-            const derived: SkipInterval[] = [];
-            snapshot.chapters.forEach((chapter, chapterIndex) => {
-              const end =
-                snapshot.chapters[chapterIndex + 1]?.time ?? snapshot.duration;
-              if (end <= chapter.time) return;
-              const title = chapter.title.toLowerCase();
-              if (/(opening|intro|опенинг|интро|заставк)/.test(title)) {
-                derived.push({ kind: "op", start: chapter.time, end });
-              } else if (/(ending|эндинг|концовк|финальн)/.test(title)) {
-                derived.push({ kind: "ed", start: chapter.time, end });
-              }
-            });
+            const derived = deriveChapterSkip(snapshot.chapters, snapshot.duration);
             if (derived.length > 0) setSkipIntervals(derived);
           }
         }
@@ -1569,12 +1726,27 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   /* ---------------------------------------------------------------- on exit */
   useEffect(() => {
     return () => {
-      // Any exit path (Back button, route change, next-episode replace is
-      // a remount — pipRestore is module-level) must leave PiP geometry
-      // restored, never a stranded mini window over the title page.
-      if (pipOnRef.current && isTauri()) {
-        void restorePipWindow();
+      // PiP geometry / fullscreen are restored ONLY on a real close
+      // (playerSessionClosing, set by the close paths). Episode switches
+      // REMOUNT this session (overlay key includes season/episode):
+      // restoring here unconditionally used to exit fullscreen and
+      // leave PiP on every episode change — remounts must leave the
+      // window alone; the new instance re-syncs from the OS/store.
+      if (playerSessionClosing) {
+        playerSessionClosing = false;
+        if (useUIStore.getState().pipMode && isTauri()) {
+          void restorePipWindow();
+        }
         setPipOn(false);
+        if (fullscreenRef.current) {
+          fullscreenRef.current = false;
+          setFullscreen(false);
+          if (isTauri()) {
+            void api.winSetFullscreen(false).catch(() => undefined);
+          } else if (document.fullscreenElement) {
+            void document.exitFullscreen().catch(() => undefined);
+          }
+        }
       }
       // The dock is torn down by Rust playerDestroy below (hide surface +
       // hide/destroy dock first, then stop mpv). Deliberately NOT via a
@@ -1586,9 +1758,6 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       if (isTauri()) {
         void api.playerStop().catch(() => undefined);
         void api.playerDestroy().catch(() => undefined);
-        if (fullscreenRef.current) {
-          void api.winSetFullscreen(false).catch(() => undefined);
-        }
       }
       hlsRef.current?.destroy();
       hlsRef.current = null;
@@ -1599,6 +1768,34 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       }
     };
   }, [persistProgress, bumpProgress]);
+
+  // Re-sync fullscreen from the OS on (re)mount: episode switches
+  // remount this session while the WINDOW stays fullscreen — starting
+  // from `false` made the dock button and Esc handling lie until the
+  // user toggled blindly. The OS is the source of truth.
+  useEffect(() => {
+    let active = true;
+    if (isTauri()) {
+      void getCurrentWindow()
+        .isFullscreen()
+        .then((value) => {
+          if (active) {
+            fullscreenRef.current = value;
+            setFullscreen(value);
+          }
+        })
+        .catch(() => undefined);
+    } else {
+      const value = Boolean(document.fullscreenElement);
+      if (value) {
+        fullscreenRef.current = true;
+        setFullscreen(true);
+      }
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const onChange = () => {
@@ -1900,26 +2097,40 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   }, [control.time, control.duration, playback]);
 
   const advance = useCallback(async () => {
+    // In-flight guard: N-key / dock-next spam must not run parallel
+    // transitions whose replace() calls race each other.
+    if (advancingRef.current) return;
+    advancingRef.current = true;
     const prefetched = prefetchRef.current.result;
     if (prefetched) {
       prefetchRef.current = { started: false, result: null };
+      advancingRef.current = false;
       usePlayerStore.getState().replace(prefetched);
       return;
     }
-    if (!playback.next) return;
+    if (!playback.next) {
+      advancingRef.current = false;
+      return;
+    }
     setAdvancing(true);
     try {
       const next = await playback.next();
       if (!next) {
-        toast("Следующая серия не найдена", "info");
-        setCountdown(null);
+        if (!disposedRef.current) {
+          toast("Следующая серия не найдена", "info");
+          setCountdown(null);
+        }
         return;
       }
-      usePlayerStore.getState().replace(next);
+      // User closed the player while loading: do NOT reopen it.
+      if (!disposedRef.current) usePlayerStore.getState().replace(next);
     } catch (error) {
-      toast("Не удалось включить следующую серию", "error", String(error));
-      setCountdown(null);
+      if (!disposedRef.current) {
+        toast("Не удалось включить следующую серию", "error", String(error));
+        setCountdown(null);
+      }
     } finally {
+      advancingRef.current = false;
       setAdvancing(false);
     }
   }, [playback]);
@@ -1936,22 +2147,29 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         return;
       }
       if (season === target.season && episode === target.episode) return;
+      if (jumpingRef.current) return;
+      jumpingRef.current = true;
       setJumpLoading(true);
       await persistProgress(true);
       try {
         const next = await target.jumpTo(season, episode);
         if (!next) {
-          toast(
-            "Не удалось открыть серию",
-            "error",
-            "Эта серия недоступна у этого источника",
-          );
+          if (!disposedRef.current) {
+            toast(
+              "Не удалось открыть серию",
+              "error",
+              "Эта серия недоступна у этого источника",
+            );
+          }
           return;
         }
-        usePlayerStore.getState().replace(next);
+        if (!disposedRef.current) usePlayerStore.getState().replace(next);
       } catch (error) {
-        toast("Не удалось открыть серию", "error", String(error));
+        if (!disposedRef.current) {
+          toast("Не удалось открыть серию", "error", String(error));
+        }
       } finally {
+        jumpingRef.current = false;
         setJumpLoading(false);
       }
     },
@@ -1960,19 +2178,25 @@ export function PlayerSession({ playback }: { playback: Playback }) {
 
   const goPrev = useCallback(async () => {
     const prevFn = playbackRef.current.prev;
-    if (!prevFn) return;
+    if (!prevFn || advancingRef.current) return;
+    advancingRef.current = true;
     setAdvancing(true);
     await persistProgress(true);
     try {
       const prev = await prevFn();
       if (!prev) {
-        toast("Предыдущая серия не найдена", "info");
+        if (!disposedRef.current) {
+          toast("Предыдущая серия не найдена", "info");
+        }
         return;
       }
-      usePlayerStore.getState().replace(prev);
+      if (!disposedRef.current) usePlayerStore.getState().replace(prev);
     } catch (error) {
-      toast("Не удалось включить предыдущую серию", "error", String(error));
+      if (!disposedRef.current) {
+        toast("Не удалось включить предыдущую серию", "error", String(error));
+      }
     } finally {
+      advancingRef.current = false;
       setAdvancing(false);
     }
   }, [persistProgress]);
@@ -2021,9 +2245,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     }
     const next = !nightOnRef.current;
     nightOnRef.current = next;
+    lastNightOn = next;
     setNightOn(next);
     api.playerNight(next).catch((error) => {
       nightOnRef.current = false;
+      lastNightOn = false;
       setNightOn(false);
       toast("Ночной режим не применился", "error", String(error));
     });
@@ -2034,8 +2260,18 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     if (!playback.episode || control.duration <= 0) return;
     if (engine === "probing") return;
     const key = `${playback.media.id}:${playback.season ?? 0}:${playback.episode}`;
-    if (skipFetchedKey.current === key) return;
+    // Refetch when the settled duration differs materially from the
+    // duration the last fetch used (early duration estimates in mpv/HLS
+    // can be off; AniSkip matching is duration-sensitive).
+    const fetchedFor = Math.round(control.duration);
+    if (
+      skipFetchedKey.current === key &&
+      Math.abs(skipFetchedDur.current - fetchedFor) < 5
+    ) {
+      return;
+    }
     skipFetchedKey.current = key;
+    skipFetchedDur.current = fetchedFor;
     // New episode: drop the previous episode's intervals immediately so
     // a stale skip button can never show for footage it does not describe.
     setSkipIntervals([]);
@@ -2044,7 +2280,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     const finish = (intervals: SkipInterval[]) => {
       if (!active) return;
       if (intervals.length > 0) {
-        setSkipIntervals(intervals);
+        // Scale from the AniSkip reference cut to THIS stream's actual
+        // duration (read live — it may have settled since fetch start);
+        // a mismatched cut yields [] and chapters/heuristic take over.
+        setSkipIntervals(scaleSkipIntervals(intervals, controlRef.current.duration));
         return;
       }
       // Empty result: AniList/AniSkip misses are often transient (or the
