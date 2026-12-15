@@ -62,6 +62,25 @@ same commit as every fix. Statuses:
 
 
 
+| 48 | Player dim overlay stuck, controls never auto-hide, Esc swallowed after closing an episode/quality menu | A `GlassSelect` unmounted while its menu was open (episode remount, PiP switch) never called `onOpenChange(false)` — the parent's `menuOpen` flag stayed true forever | `fixed` (v1.2.3): unmount cleanup releases the flag (and `onOpenChange` is read from a ref so a changing callback cannot miss it) |
+| 49 | Quality/voice/subtitle/speed dropdowns clipped at the right window edge | Menus are `w-full min-w-[190px]` anchored left; the last selects sit near the right edge | `fixed` (v1.2.3): all player selects get `menuClassName="right-0"` (open to the left) |
+| 50 | PiP had no volume slider (only mute) | Slider was `hidden sm:block`, PiP window is narrower than `sm` | `fixed` (v1.2.3): compact branch shows a 64px slider |
+| 51 | Up-next card covered almost the whole mini player | Card fixed at 430px wide / 142px cover | `fixed` (v1.2.3): `compact` variant (352px, 104px cover, smaller title/padding) used in PiP in both engines |
+| 52 | Native dock chrome never hid until the pointer moved | The idle timeout was only armed by `poke()`; the overlay mounted with `hover=true` and no timer | `fixed` (v1.2.3): auto-hide armed on mount in both the dock and the main-window player |
+| 53 | Space/arrows dead after alt-tabbing back or after clicking dock controls (PiP included) | Dock is `focusable(false)`; keyboard focus could stay with the other app / the non-focusable overlay | `fixed` (v1.2.3): every dock pointer-down (except text fields) sends `focus` to main which calls `setFocus()` (throttled) |
+| 54 | Subtitle-URL field in the dock could not be typed into | A `focusable(false)` window cannot take keyboard focus | `fixed` (v1.2.3): text fields temporarily `setFocusable(true)` + `setFocus()` + explicit `el.focus()`; blur/window-blur restores `focusable(false)` and hands the keyboard back. New capability `core:window:allow-set-focusable` |
+| 55 | PiP window could not be moved by dragging the video; drag release toggled pause | Only the 40px header had a drag region; the surface used tap zones | `fixed` (v1.2.3): 5px-threshold drag on the video surface (`startDragging`), trailing click suppressed so a drag never toggles playback |
+| 56 | Double-tap center in PiP entered fullscreen (trapped: same gesture cannot return) | One shared handler | `fixed` (v1.2.3): center double-tap expands the mini player back to the full player in PiP, still fullscreen otherwise |
+| 57 | PiP window could not be resized at all (native engine) | The dock window covers the main client area, so AppShell's edge strips never receive the pointer | `fixed` (v1.2.3): 8 edge/corner handles in the dock (PiP only) that start `startResizeDragging` on the main window; aspect lock keeps proportions |
+| 58 | Re-entering PiP always snapped to the bottom-right corner | Position was hardcoded per entry | `fixed` (v1.2.3): last position saved to `pip_pos` on every exit/close and restored on entry, validated against the current monitor layout |
+| 59 | Autoplay could skip an episode after a manual jump during prefetch | Prefetched playback was not tied to the episode it was fetched for | `fixed` (v1.2.3): prefetch result keyed by `media:season:episode`, consumed only for that episode |
+| 60 | Auto-skip countdown kept burning while the stream was buffering (frame frozen) | Freeze condition only checked `paused` | `fixed` (v1.2.3): countdown also freezes on `control.buffering` |
+| 61 | PiP aspect snap distorted/clamped wrongly and vertical edge drags snapped straight back | Height derived from width only; clamp ignored the aspect | `fixed` (v1.2.3): the dimension the user dragged drives the snap; both dims are set and clamped together |
+| 62 | Entering PiP right after exiting fullscreen produced a wrong restore size/position | Windows still reports fullscreen bounds for a few frames | `fixed` (v1.2.3): 180ms settle before measuring |
+| 63 | "Stream did not open" overlay stayed on top of a fallback stream that was already playing | `webError` was never cleared when the play effect re-ran | `fixed` (v1.2.3): cleared at the start of every web load (incl. iframe) |
+| 64 | Up-next card showed no title/still for episodes resumed from Continue Watching | `nextMeta` read `playback.seasons`, which is empty on resume paths | `fixed` (v1.2.3): uses `effectiveSeasons` (playback seasons or the TMDB fallback) |
+| 65 | Paused mini player kept its chrome on screen permanently; in the web engine, up-next close expanded instead of closing | `paused` forced `visible`; the card's close used the "back" path | `fixed` (v1.2.3): pause pins controls only outside PiP; up-next close in PiP routes to `closefull` |
+
 ## Improvement roadmap (wishlist, prioritized)
 
 | # | Idea | Why | Status |
@@ -70,7 +89,7 @@ same commit as every fix. Statuses:
 | R2 | Hardware media keys (play/pause/next) when app focused | Standard desktop expectation | `idea` — needs global-shortcut plugin |
 | R3 | Screenshot button in player (mpv screenshot → clipboard/save) | Common ask for anime/film frames | `idea` |
 | R4 | Ctrl+←/→ = ±60s jump, Shift+arrows = ±5s fine seek | Power-user seeking without slider | `idea` |
-| R5 | PiP position memory (snap to corners, remember corner) | Re-entering PiP always bottom-right today | `idea` |
+| R5 | PiP position memory (snap to corners, remember corner) | Re-entering PiP always bottom-right today | `done` (v1.2.3): `pip_pos` setting + monitor validation; corner snapping still `idea` |
 | R6 | Single-instance guard (#23) | Prevents duplicate mpv/tray/DB races | `idea` — plugin dependency |
 | R7 | A-B repeat range in player | Studying scenes / language learning | `idea` |
 

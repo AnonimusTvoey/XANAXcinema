@@ -378,7 +378,9 @@ export function PlayerControls({
           <ControlButton title={muted ? "Включить звук (M)" : "Выключить звук (M)"} onClick={onMute}>
             {muted || volume <= 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </ControlButton>
-          <div className="hidden w-[78px] sm:block">
+          {/* The mini player (PiP) is narrower than `sm` — without this
+              branch its only volume affordance was the mute toggle. */}
+          <div className={compact ? "w-[64px]" : "hidden w-[78px] sm:block"}>
             <input
               type="range"
               min={0}
@@ -407,6 +409,7 @@ export function PlayerControls({
             {!compact && (
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
+                menuClassName="right-0"
                 minimal
                 className="hidden w-[96px] md:block"
                 value={String(speed)}
@@ -422,6 +425,7 @@ export function PlayerControls({
             {!compact && (
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
+                menuClassName="right-0"
                 minimal
                 className="hidden w-[118px] lg:block"
                 value={upscaleValue}
@@ -438,6 +442,7 @@ export function PlayerControls({
             {!compact && qualityOptions.length > 1 && (
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
+                menuClassName="right-0"
                 minimal
                 className="w-[104px]"
                 value={qualityValue}
@@ -454,6 +459,7 @@ export function PlayerControls({
             {!compact && voiceOptions && voiceOptions.length > 1 && onVoice ? (
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
+                menuClassName="right-0"
                 minimal
                 className="hidden w-[168px] sm:block"
                 value={
@@ -489,6 +495,7 @@ export function PlayerControls({
               audioOptions.length > 0 && (
                 <GlassSelect
                   direction="up" onOpenChange={onMenuOpenChange}
+                  menuClassName="right-0"
                   minimal
                   className="hidden w-[150px] sm:block"
                   value={audioValue}
@@ -504,6 +511,7 @@ export function PlayerControls({
             {!compact && (
               <GlassSelect
                 direction="up" onOpenChange={onMenuOpenChange}
+                menuClassName="right-0"
                 minimal
                 className="w-[124px]"
                 value={subValue}
@@ -957,6 +965,7 @@ export function UpNextCard({
   onNext,
   onRepeat,
   onClose,
+  compact,
   className,
 }: {
   showTitle: string;
@@ -970,6 +979,8 @@ export function UpNextCard({
   onNext: () => void;
   onRepeat: () => void;
   onClose: () => void;
+  /** Mini-player sizing: the card must not swallow the whole video. */
+  compact?: boolean;
   className?: string;
 }) {
   const fraction =
@@ -986,11 +997,12 @@ export function UpNextCard({
       transition={spring}
       data-no-toggle
       className={cn(
-        "pointer-events-auto w-[430px] max-w-[calc(100vw-24px)] overflow-hidden rounded-[26px] border border-white/[0.14] bg-[rgba(13,13,17,0.88)] shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_30px_80px_-20px_rgba(0,0,0,0.95)] backdrop-blur-2xl backdrop-saturate-150",
+        "pointer-events-auto max-w-[calc(100vw-24px)] overflow-hidden rounded-[26px] border border-white/[0.14] bg-[rgba(13,13,17,0.88)] shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_30px_80px_-20px_rgba(0,0,0,0.95)] backdrop-blur-2xl backdrop-saturate-150",
+        compact ? "w-[352px] rounded-[20px]" : "w-[430px]",
         className,
       )}
     >
-      <div className="relative h-[142px] w-full overflow-hidden">
+      <div className={cn("relative w-full overflow-hidden", compact ? "h-[104px]" : "h-[142px]")}>
         {cover ? (
           <img
             src={cover}
@@ -1016,7 +1028,7 @@ export function UpNextCard({
           <p className="truncate text-[10px] font-medium uppercase tracking-[0.16em] text-white/45">
             {showTitle}
           </p>
-          <h3 className="mt-0.5 truncate text-[17px] font-semibold tracking-[-0.02em] text-white">
+          <h3 className={cn("mt-0.5 truncate font-semibold tracking-[-0.02em] text-white", compact ? "text-[15px]" : "text-[17px]")}>
             {canNext
               ? next?.title || "Следующая серия"
               : "Воспроизведение завершено"}
@@ -1024,7 +1036,7 @@ export function UpNextCard({
         </div>
       </div>
 
-      <div className="flex items-center gap-3 px-4 pb-4 pt-3">
+      <div className={cn("flex items-center gap-3 px-4 pt-3", compact ? "pb-3" : "pb-4")}>
         <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/[0.14] bg-white/[0.07] text-white">
           {canNext && countdown !== null ? (
             <>

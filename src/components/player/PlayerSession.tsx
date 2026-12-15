@@ -14,6 +14,7 @@ import {
 } from "../../lib/skipResolver";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import {
+  availableMonitors,
   currentMonitor,
   cursorPosition,
   getCurrentWindow,
@@ -60,6 +61,17 @@ import logoUrl from "../../assets/logo.png";
 
 type Engine = "probing" | "native" | "web";
 
+/** Same string union as the API's (unexported) `ResizeDirection`. */
+type PipResizeDir =
+  | "East"
+  | "North"
+  | "NorthEast"
+  | "NorthWest"
+  | "South"
+  | "SouthEast"
+  | "SouthWest"
+  | "West";
+
 /** Transient Netflix/YouTube-style HUD (rendered by PlayerHud, shared
     with the native dock). Seek flashes accumulate rapid taps. */
 type Hud = PlayerHudData;
@@ -90,6 +102,12 @@ let pipRestore: {
   pos: { x: number; y: number };
   maximized: boolean;
 } | null = null;
+
+/** Last mini-player position in physical pixels, loaded from settings
+    and saved on every exit from PiP. Module-level so it survives the
+    episode remount — reopening PiP lands where the user left it
+    instead of always snapping to the bottom-right corner. */
+let lastPipPos: { x: number; y: number } | null = null;
 
 /** Set synchronously by the real close paths (close/closePlayerFully)
     before the store drops playback. Episode switches REMOUNT the
@@ -283,6 +301,11 @@ function hostBounds(element: HTMLElement | null) {
 
 export function PlayerSession({ playback }: { playback: Playback }) {
   const settings = useSettings();
+  /** Latest settings snapshot for long-lived callbacks (the dock listener
+      and togglePip capture their closure once; reading `settings.get`
+      from that closure froze pre-load defaults). */
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const bumpProgress = useLibraryStore((state) => state.bumpProgress);
   const initialVolume = clamp(
     Number(settings.get("player_volume", "100")) || 100,
@@ -585,6 +608,15 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   }, [controlsVisible]);
 
   useEffect(() => {
+    // Arm auto-hide once on mount: previously the first idle timeout
+    // only started after a mouse move, so the control bar stayed on
+    // screen over the video until the pointer happened to move. A
+    // paused player still pins the controls via `controlsVisible`.
+    if (controlsIdleTimer.current) window.clearTimeout(controlsIdleTimer.current);
+    controlsIdleTimer.current = window.setTimeout(() => {
+      hoverRef.current = false;
+      setControlsHover(false);
+    }, 2200);
     return () => {
       if (controlsIdleTimer.current) window.clearTimeout(controlsIdleTimer.current);
     };
@@ -708,14 +740,34 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     }
   }, []);
 
+  /** Persist the mini-player position (physical px). Called before every
+      exit from PiP so the next PiP entry restores it; the restore path
+      validates the point against the current monitor layout. */
+  const rememberPipPos = useCallback(async () => {
+    if (!isTauri()) return;
+    try {
+      const pos = await getCurrentWindow().outerPosition();
+      lastPipPos = { x: pos.x, y: pos.y };
+      void settingsRef.current
+        .update("pip_pos", JSON.stringify(lastPipPos))
+        .catch(() => undefined);
+    } catch {
+      /* window may already be closing */
+    }
+  }, []);
+
   const close = useCallback(() => {
     // Back from PiP first expands back to the full player (YouTube-style);
     // only a second Back (in the restored window) leaves the player.
     if (pipOnRef.current && isTauri()) {
       setPipOn(false);
-      void restorePipWindow();
-      window.setTimeout(() => pushBoundsRef.current?.(), 250);
-      window.setTimeout(() => pushBoundsRef.current?.(), 800);
+      void (async () => {
+        await rememberPipPos();
+        await restorePipWindow();
+        pushBoundsRef.current?.();
+        window.setTimeout(() => pushBoundsRef.current?.(), 250);
+        window.setTimeout(() => pushBoundsRef.current?.(), 800);
+      })();
       return;
     }
     playerSessionClosing = true;
@@ -734,14 +786,18 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       videoRef.current?.pause();
     }
     usePlayerStore.getState().close();
-  }, []);
+  }, [rememberPipPos]);
 
   /** PiP X button: leave the player entirely in one step — window
       geometry restored first, then the session closes to the main app. */
   const closePlayerFully = useCallback(() => {
     if (pipOnRef.current && isTauri()) {
       setPipOn(false);
-      void restorePipWindow();
+      // Save the pinned position before restore moves the window back.
+      void (async () => {
+        await rememberPipPos();
+        await restorePipWindow();
+      })();
     }
     playerSessionClosing = true;
     if (fullscreenRef.current) {
@@ -759,7 +815,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       videoRef.current?.pause();
     }
     usePlayerStore.getState().close();
-  }, []);
+  }, [rememberPipPos]);
 
   /* ------------------------------------------------------ custom subtitles */
   const syncWebSubs = useCallback(() => {
@@ -1274,6 +1330,38 @@ export function PlayerSession({ playback }: { playback: Playback }) {
               .startDragging()
               .catch(() => undefined);
             break;
+          case "focus":
+            // The dock is a focusable(false) overlay: clicking it may
+            // leave keyboard focus on another app (alt-tab) or on the
+            // non-focusable overlay itself, after which Space/arrows did
+            // nothing until the video was clicked. Claim main's focus
+            // back; typing into a dock field never sends this action.
+            if (isTauri()) {
+              void getCurrentWindow().setFocus().catch(() => undefined);
+            }
+            break;
+          case "resize": {
+            // PiP edge strips live in the dock window (it covers the
+            // client area), so the drag has to be started on the main
+            // window from here. Only meaningful in the mini player.
+            const dir = typeof action.dir === "string" ? action.dir : "";
+            const allowed: PipResizeDir[] = [
+              "East",
+              "North",
+              "NorthEast",
+              "NorthWest",
+              "South",
+              "SouthEast",
+              "SouthWest",
+              "West",
+            ];
+            if (pipOnRef.current && allowed.includes(dir as PipResizeDir)) {
+              void getCurrentWindow()
+                .startResizeDragging(dir as PipResizeDir)
+                .catch(() => undefined);
+            }
+            break;
+          }
           case "substyle": {
             const patch = (action.patch ?? {}) as Partial<SubStyle>;
             patchSubStyle(patch);
@@ -1420,6 +1508,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   /* --------------------------------------------------------------- web play */
   useEffect(() => {
     if (engine !== "web") return;
+    // A fresh stream (fallback / quality / voice switch) must clear the
+    // previous failure overlay: it used to stay on top of a new stream
+    // that was already playing, hiding the video and the controls.
+    setWebError(null);
     if (playback.stream.kind === "iframe") {
       // Embedded third-party player: no <video> element, no HLS.js,
       // no progress reporting possible — mark ready and let its own
@@ -2087,25 +2179,36 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   }, [control.ready, engine, playback.stream.url, tryStreamFallback]);
 
   /* Prefetch the next episode during the last 3 minutes so autoplay /
-     manual advance is instant instead of a fresh source search. */
-  const prefetchRef = useRef<{ started: boolean; result: Playback | null }>({
-    started: false,
-    result: null,
-  });
+     manual advance is instant instead of a fresh source search. The
+     result is keyed to the episode it was fetched FOR: a manual jump
+     while the request was in flight used to leave a different episode's
+     playback in the buffer, and the next auto-advance consumed it —
+     skipping a whole episode. */
+  const prefetchRef = useRef<{
+    key: string;
+    started: boolean;
+    result: Playback | null;
+  }>({ key: "", started: false, result: null });
+
+  const prefetchKey = `${playback.media.id}:${playback.season ?? 0}:${playback.episode ?? 0}`;
 
   useEffect(() => {
     if (!playback.next || control.duration <= 0) return;
     if (control.time < control.duration - 180) return;
     if (prefetchRef.current.started) return;
-    prefetchRef.current.started = true;
+    prefetchRef.current = { key: prefetchKey, started: true, result: null };
     const nextFn = playback.next;
     void nextFn()
       .then((prefetched) => {
+        // The user may have jumped/advanced elsewhere meanwhile.
+        if (prefetchRef.current.key !== prefetchKey) return;
         prefetchRef.current.result = prefetched;
       })
       .catch(() => {
+        if (prefetchRef.current.key !== prefetchKey) return;
         prefetchRef.current.started = false;
       });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [control.time, control.duration, playback]);
 
   const advance = useCallback(async () => {
@@ -2113,9 +2216,13 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     // transitions whose replace() calls race each other.
     if (advancingRef.current) return;
     advancingRef.current = true;
-    const prefetched = prefetchRef.current.result;
+    const current = playbackRef.current;
+    const currentKey = `${current.media.id}:${current.season ?? 0}:${current.episode ?? 0}`;
+    // Only consume a prefetch that belongs to THIS episode.
+    const prefetched =
+      prefetchRef.current.key === currentKey ? prefetchRef.current.result : null;
     if (prefetched) {
-      prefetchRef.current = { started: false, result: null };
+      prefetchRef.current = { key: "", started: false, result: null };
       advancingRef.current = false;
       usePlayerStore.getState().replace(prefetched);
       return;
@@ -2488,7 +2595,15 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     const win = getCurrentWindow();
     try {
       if (entering) {
-        if (fullscreenRef.current) await toggleFullscreen();
+        if (fullscreenRef.current) {
+          await toggleFullscreen();
+          // Windows keeps reporting the fullscreen bounds for a few
+          // frames after leaving fullscreen. Measuring immediately
+          // captured the screen-sized geometry as the "restore" target
+          // (and derived the mini aspect from it), so wait for the
+          // window manager to settle first.
+          await new Promise((resolve) => window.setTimeout(resolve, 180));
+        }
         const [size, pos, maximized] = await Promise.all([
           win.outerSize(),
           win.outerPosition(),
@@ -2509,22 +2624,51 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         const pipW = 560;
         const pipH = Math.round(clamp(pipW / aspect, 200, 560));
         await win.setSize(new LogicalSize(pipW, pipH));
-        const monitor = await currentMonitor().catch(() => null);
-        if (monitor) {
-          const scale = await win.scaleFactor().catch(() => 1);
-          const w = Math.round(pipW * scale);
-          const h = Math.round(pipH * scale);
-          await win.setPosition(
-            new PhysicalPosition(
-              monitor.position.x + monitor.size.width - w - 18,
-              monitor.position.y + monitor.size.height - h - 18,
-            ),
+        const scale = await win.scaleFactor().catch(() => 1);
+        const physW = Math.round(pipW * scale);
+        const physH = Math.round(pipH * scale);
+        // Reopen PiP where the user parked it last time (mainstream
+        // players remember the mini position across sessions). The saved
+        // point is physical; validate it against the CURRENT monitor
+        // layout so unplugging a display cannot strand the window
+        // off-screen.
+        let placed = false;
+        if (lastPipPos) {
+          const monitors = await availableMonitors().catch(() => []);
+          placed = monitors.some(
+            (monitor) =>
+              lastPipPos!.x >= monitor.position.x &&
+              lastPipPos!.x + physW <= monitor.position.x + monitor.size.width &&
+              lastPipPos!.y >= monitor.position.y &&
+              lastPipPos!.y + physH <= monitor.position.y + monitor.size.height,
           );
+          if (placed) {
+            await win
+              .setPosition(new PhysicalPosition(lastPipPos.x, lastPipPos.y))
+              .catch(() => {
+                placed = false;
+              });
+          }
+        }
+        if (!placed) {
+          const monitor = await currentMonitor().catch(() => null);
+          if (monitor) {
+            await win.setPosition(
+              new PhysicalPosition(
+                monitor.position.x + monitor.size.width - physW - 18,
+                monitor.position.y + monitor.size.height - physH - 18,
+              ),
+            );
+          }
         }
         await win.setAlwaysOnTop(true);
         setPipOn(true);
         useUIStore.getState().setPipMode(true);
       } else {
+        // Position first: restore is about to move/resize the window
+        // back, so the mini-placement must be read while it is still
+        // parked in the corner.
+        await rememberPipPos();
         // State first (like close()): flips pipOn off so the PiP
         // aspect-lock effect unsubscribes BEFORE restore resizes the
         // window — otherwise its delayed snap can re-shrink the
@@ -2540,7 +2684,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       pipOnRef.current = !entering;
       toast("Не удалось переключить мини-плеер", "error", String(error));
     }
-  }, [toggleFullscreen]);
+  }, [toggleFullscreen, rememberPipPos]);
 
   /* PiP aspect lock: the mini window always matches the video aspect.
      Entering PiP (or a new stream reporting a different coded size)
@@ -2556,6 +2700,11 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     let disposed = false;
     let timer: number | null = null;
     const win = getCurrentWindow();
+    /** Last size this effect produced. The dimension the user actually
+        dragged is the one with the larger delta from it — deriving the
+        aspect from width alone made vertical edge drags snap straight
+        back (and clamping could leave a distorted window). */
+    let last: { w: number; h: number } | null = null;
     const snap = async () => {
       try {
         const size = await win.innerSize();
@@ -2564,9 +2713,26 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         if (disposed) return;
         const logicalW = size.width / scale;
         const logicalH = size.height / scale;
-        const targetH = clamp(logicalW / aspect, 180, 1200);
-        if (Math.abs(targetH - logicalH) > 2) {
-          await win.setSize(new LogicalSize(Math.round(logicalW), Math.round(targetH)));
+        if (!last) last = { w: logicalW, h: logicalH };
+        const dw = Math.abs(logicalW - last.w);
+        const dh = Math.abs(logicalH - last.h);
+        let wantedW = dw >= dh ? logicalW : logicalH * aspect;
+        let wantedH = wantedW / aspect;
+        if (wantedH < 180) {
+          wantedH = 180;
+          wantedW = 180 * aspect;
+        } else if (wantedH > 1200) {
+          wantedH = 1200;
+          wantedW = 1200 * aspect;
+        }
+        wantedW = Math.round(clamp(wantedW, 320, 2400));
+        wantedH = Math.round(wantedW / aspect);
+        last = { w: wantedW, h: wantedH };
+        if (
+          Math.abs(wantedW - logicalW) > 2 ||
+          Math.abs(wantedH - logicalH) > 2
+        ) {
+          await win.setSize(new LogicalSize(wantedW, wantedH));
         }
       } catch {
         /* window may be transitioning */
@@ -2611,7 +2777,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       setNextMeta(null);
       return;
     }
-    const seasons = playback.seasons ?? [];
+    const seasons = effectiveSeasons ?? [];
     const neighbour = seasons.length
       ? episodeNeighbour(seasons, playback.season, playback.episode, 1)
       : null;
@@ -2644,7 +2810,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     playback.season,
     playback.episode,
     playback.media.id,
-    playback.seasons,
+    effectiveSeasons,
   ]);
 
   // Netflix-style auto-skip: while a clickable intro/recap pill is on
@@ -2674,7 +2840,9 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       const state = skipAutoRef.current;
       if (state.key !== key || state.fired) return;
       const now = performance.now();
-      if (!control.paused) {
+      // Buffering is not "the user is watching": a stalled stream used
+      // to burn the whole countdown while the frame was frozen.
+      if (!control.paused && !control.buffering) {
         state.left = Math.max(0, state.left - (now - state.last) / 1000);
         setSkipAutoLeft(state.left);
         if (state.left <= 0) {
@@ -2685,7 +2853,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       state.last = now;
     }, 120);
     return () => window.clearInterval(timer);
-  }, [autoSkipEnabled, currentSkip, ended, control.paused, menuOpen]);
+  }, [autoSkipEnabled, currentSkip, ended, control.paused, control.buffering, menuOpen]);
 
   useEffect(() => {
     if (!ended || !canNext || !autoplayNext) {
@@ -3174,9 +3342,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
                   countdown={countdown}
                   advancing={advancing}
                   canNext={canNext}
+                  compact={pipOn}
                   onNext={() => void advance()}
                   onRepeat={repeat}
-                  onClose={close}
+                  onClose={pipOn ? closePlayerFully : close}
                 />
               </div>
             </>

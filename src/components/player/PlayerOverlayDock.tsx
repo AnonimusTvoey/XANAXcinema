@@ -7,7 +7,7 @@ import {
   PhysicalSize,
 } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronLeft, Play } from "lucide-react";
+import { ChevronLeft, Loader2, Play } from "lucide-react";
 import {
   PlayerHud,
   SkipPill,
@@ -84,6 +84,20 @@ function act(payload: Record<string, unknown>) {
   void emitTo("main", "dock://action", payload).catch(() => undefined);
 }
 
+/** Text-like field that needs real keyboard focus (the dock window is
+    created focusable(false), so typing requires temporarily raising it). */
+function isEditableTarget(el: Element | null): el is HTMLElement {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) {
+    return !["range", "checkbox", "radio", "button", "submit", "file"].includes(
+      el.type,
+    );
+  }
+  return false;
+}
+
 /**
  * Dock rendered in a separate transparent always-on-top window that sits
  * above the native mpv surface. The main window streams playback state via
@@ -119,6 +133,66 @@ export function PlayerOverlayDock() {
   menuOpenRef.current = menuOpen;
   const idleTimer = useRef<number | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  /** Throttles the "give keyboard back to main" request so a click storm
+      does not spam window activation. */
+  const lastFocusAsk = useRef(0);
+  /** True while a text field inside the dock has temporarily made this
+      window focusable so the user can actually type. */
+  const typingFocusable = useRef(false);
+  /** PiP drag gesture from the video surface (5px threshold). */
+  const pipDrag = useRef<{ x: number; y: number; active: boolean } | null>(null);
+  /** Set when a PiP drag consumed the gesture so the trailing click does
+      not toggle playback. */
+  const suppressTap = useRef(false);
+
+  // Controls start visible; arm auto-hide right away instead of waiting
+  // for the first mouse move — the dock used to keep the chrome (and the
+  // cursor) on screen over the video until the pointer happened to move.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setHover(false), 2400);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const makeTypingFocusable = (el: HTMLElement) => {
+    const win = getCurrentWindow();
+    typingFocusable.current = true;
+    void win
+      .setFocusable(true)
+      .then(() => win.setFocus())
+      .then(() => {
+        // The mousedown happened while the window was non-focusable, so
+        // the browser never placed the caret — do it explicitly.
+        if (document.contains(el)) el.focus();
+      })
+      .catch(() => undefined);
+  };
+
+  const releaseTypingFocus = () => {
+    if (!typingFocusable.current) return;
+    typingFocusable.current = false;
+    void getCurrentWindow()
+      .setFocusable(false)
+      .catch(() => undefined);
+    // Hand the keyboard back to the player so Space/arrows keep working
+    // immediately after leaving the field.
+    act({ type: "focus" });
+  };
+
+  // The dock can lose focus without a field blur (alt-tab, window hidden
+  // by the watchdog while the URL field was active). Leaving it
+  // focusable(true) would let a later click activate the overlay and
+  // steal the keyboard from the player, so drop the flag on blur.
+  useEffect(() => {
+    const onBlur = () => {
+      if (!typingFocusable.current) return;
+      typingFocusable.current = false;
+      void getCurrentWindow()
+        .setFocusable(false)
+        .catch(() => undefined);
+    };
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, []);
 
   const loadPicker = useCallback(async (season: number, tmdbId?: number) => {
     if (!tmdbId) return;
@@ -309,15 +383,22 @@ export function PlayerOverlayDock() {
   }, [dock?.tmdbId, dock?.season, dock?.episode, dock, loadPicker]);
 
   // YouTube-style surface taps (see PlayerHud.useTapZones): single =
-  // play/pause, double-tap sides = ∓10s seek, double-tap center = fullscreen.
+  // play/pause, double-tap sides = ∓10s seek, double-tap center =
+  // fullscreen. In the mini player a centered double tap EXPANDS back to
+  // the full player — fullscreen on a tiny floating window is not what
+  // the gesture means there (and cannot be undone by the same gesture).
   const handleDockTap = useTapZones({
     onSingle: () => act({ type: "toggle" }),
     onDoubleSide: (side) =>
       act({ type: "skipdelta", value: side === "left" ? -10 : 10 }),
-    onDoubleCenter: () => act({ type: "fullscreen" }),
+    onDoubleCenter: () => act({ type: dock?.pip ? "pip" : "fullscreen" }),
   });
 
-  const visible = hover || menuOpen || (dock?.paused ?? false) || dock?.bannerKind === "ended";
+  const visible =
+    hover ||
+    menuOpen ||
+    (dock?.paused && !dock.pip) ||
+    dock?.bannerKind === "ended";
 
   // Keyboard shortcuts also live here: clicking dock controls can move
   // keyboard focus to this window, and the main window would then never
@@ -461,7 +542,76 @@ export function PlayerOverlayDock() {
         !visible && "cursor-none",
       )}
       onMouseMove={() => poke()}
-      onMouseLeave={() => setHover(false)}
+      onMouseLeave={() => {
+        if (idleTimer.current) window.clearTimeout(idleTimer.current);
+        idleTimer.current = null;
+        setHover(false);
+      }}
+      onPointerDownCapture={(event) => {
+        // A real click anywhere in the dock means "I am using the
+        // player": claim keyboard focus back for the main window after
+        // alt-tab (the dock itself is focusable(false), so its buttons
+        // work but keys would otherwise stay with the other app).
+        const editable = (event.target as HTMLElement).closest(
+          "input, textarea, [contenteditable='true']",
+        );
+        if (isEditableTarget(editable)) {
+          // Typing needs a genuinely focusable window; do not steal
+          // focus away from the field afterwards.
+          makeTypingFocusable(editable as HTMLElement);
+          return;
+        }
+        const now = Date.now();
+        if (now - lastFocusAsk.current > 400) {
+          lastFocusAsk.current = now;
+          act({ type: "focus" });
+        }
+      }}
+      onFocusCapture={(event) => {
+        // Keyboard/tab focus can also land in a field without a pointer
+        // down (autofill, tabbing) — raise focusability then too.
+        const target = event.target as HTMLElement;
+        if (isEditableTarget(target) && !typingFocusable.current) {
+          makeTypingFocusable(target);
+        }
+      }}
+      onBlurCapture={(event) => {
+        if (isEditableTarget(event.target as HTMLElement)) {
+          releaseTypingFocus();
+        }
+      }}
+      onPointerDown={(event) => {
+        // Fresh interaction: allow the tap that follows (a previous PiP
+        // drag may have consumed its click and left the flag set).
+        suppressTap.current = false;
+        if (!dock?.pip || event.button !== 0) return;
+        if (
+          (event.target as HTMLElement).closest(
+            "button, input, select, a, [data-no-toggle]",
+          )
+        ) {
+          return;
+        }
+        pipDrag.current = { x: event.clientX, y: event.clientY, active: false };
+      }}
+      onPointerMove={(event) => {
+        const drag = pipDrag.current;
+        if (!drag || drag.active || !dock?.pip) return;
+        // Threshold so a sloppy tap never turns into a window drag.
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
+        drag.active = true;
+        suppressTap.current = true;
+        // Move the whole mini player by its video surface, like every
+        // mainstream PiP. Rust glues the dock to the main window, so the
+        // controls follow automatically.
+        act({ type: "drag" });
+      }}
+      onPointerUp={() => {
+        pipDrag.current = null;
+      }}
+      onPointerCancel={() => {
+        pipDrag.current = null;
+      }}
       onClickCapture={(event) => {
         const el = (event.target as HTMLElement).closest(
           "button, input, select, a, [tabindex]",
@@ -474,6 +624,10 @@ export function PlayerOverlayDock() {
         if (el instanceof HTMLElement && !isTextInput) el.blur();
       }}
       onClick={(event) => {
+        if (suppressTap.current) {
+          suppressTap.current = false;
+          return;
+        }
         if (backgroundClick(event)) {
           handleDockTap(
             tapZoneFromClientX(
@@ -492,8 +646,66 @@ export function PlayerOverlayDock() {
         )}
       />
 
-      {/* No center loading pill (by design): buffering feedback is the
-          spinner on the play button in the controls card only. */}
+      {/* PiP edge/corner resize handles. The dock window covers the
+          whole client area, so the strips in AppShell never receive the
+          pointer — resizing must start from THIS window and target the
+          main window (startResizeDragging). The aspect lock keeps the
+          result matched to the video. */}
+      {dock.pip && (
+        <>
+          {(
+            [
+              ["North", "left-2 right-2 top-0 h-[5px] cursor-n-resize"],
+              ["South", "bottom-0 left-2 right-2 h-[5px] cursor-s-resize"],
+              ["West", "bottom-2 left-0 top-2 w-[5px] cursor-w-resize"],
+              ["East", "bottom-2 right-0 top-2 w-[5px] cursor-e-resize"],
+              ["NorthWest", "left-0 top-0 h-2.5 w-2.5 cursor-nw-resize"],
+              ["NorthEast", "right-0 top-0 h-2.5 w-2.5 cursor-ne-resize"],
+              ["SouthWest", "bottom-0 left-0 h-2.5 w-2.5 cursor-sw-resize"],
+              ["SouthEast", "bottom-0 right-0 h-2.5 w-2.5 cursor-se-resize"],
+            ] as const
+          ).map(([dir, className]) => (
+            <div
+              key={dir}
+              data-no-toggle
+              aria-hidden
+              className={cn("absolute z-[6]", className)}
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                act({ type: "resize", dir });
+              }}
+            />
+          ))}
+        </>
+      )}
+
+      {/* Opening/loading feedback. Deliberately gated on `!ready`: the
+          paused disc below is gated on `ready`, so the two can never be
+          centered at once (that overlap produced the garbled glyph from
+          the bug report). */}
+      <AnimatePresence>
+        {dock.buffering && !dock.ready && (
+          <motion.div
+            key="loading-pill"
+            initial={{ opacity: 0, scale: 0.92 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.94 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="pointer-events-none absolute inset-0 z-20 grid place-items-center"
+          >
+            <span
+              className={cn(
+                "flex items-center gap-2 rounded-full border border-white/[0.14] bg-black/60 text-white/75 shadow-[0_18px_50px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl",
+                dock.pip ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-[12px]",
+              )}
+            >
+              <Loader2 size={dock.pip ? 13 : 15} className="animate-spin" />
+              Загрузка…
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Persistent paused disc — hidden while any transient HUD is on
           screen (both centered at once overlapped into the garbled
@@ -557,9 +769,10 @@ export function PlayerOverlayDock() {
               countdown={dock.countdown ?? null}
               advancing={dock.advancing ?? false}
               canNext={dock.canNext}
+              compact={dock.pip}
               onNext={() => act({ type: "next" })}
               onRepeat={() => act({ type: "repeat" })}
-              onClose={() => act({ type: "close" })}
+              onClose={() => act({ type: dock.pip ? "closefull" : "close" })}
             />
           </div>
         )}
@@ -573,7 +786,10 @@ export function PlayerOverlayDock() {
       >
         <div
           data-no-toggle
-          className="flex h-12 items-center gap-2 bg-gradient-to-b from-ink-950/70 via-ink-950/30 to-transparent px-3"
+          className={cn(
+            "flex items-center gap-2 bg-gradient-to-b from-ink-950/70 via-ink-950/30 to-transparent px-3",
+            dock.pip ? "h-10" : "h-12",
+          )}
           onMouseDown={(event) => {
             // Drag the MAIN window by its header background (used in PiP
             // where there is no titlebar). Buttons keep their own clicks.
@@ -594,10 +810,19 @@ export function PlayerOverlayDock() {
             <ChevronLeft size={16} />
           </button>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-semibold tracking-[-0.01em] text-white/90">
+            <p
+              className={cn(
+                "truncate font-semibold tracking-[-0.01em] text-white/90",
+                dock.pip ? "text-[12px]" : "text-[13px]",
+              )}
+            >
               {dock.mediaTitle}
             </p>
-            <p className="truncate text-[10px] text-white/40">{dock.subtitle}</p>
+            {/* In PiP the header is deliberately one line: the subtitle
+                took a third of the tiny window height. */}
+            {!dock.pip && (
+              <p className="truncate text-[10px] text-white/40">{dock.subtitle}</p>
+            )}
           </div>
           {!dock.pip && effectiveSeasons.length ? (
             <EpisodePickerButton

@@ -42,10 +42,20 @@ export function GlassSelect({
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const selected = options.find((option) => option.value === value);
+  const notifyRef = useRef(onOpenChange);
+  notifyRef.current = onOpenChange;
   const setOpenState = (next: boolean) => {
     setOpen(next);
-    onOpenChange?.(next);
+    notifyRef.current?.(next);
   };
+
+  // A select that unmounts while its menu is open (episode remount, PiP
+  // switch, panel swap) must release the parent's "menu open" flag —
+  // otherwise the player keeps treating a long-gone menu as open: dim
+  // overlay stuck, controls never auto-hide, Esc swallowed forever.
+  useEffect(() => {
+    return () => notifyRef.current?.(false);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
