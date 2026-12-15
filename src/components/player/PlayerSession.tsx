@@ -4,6 +4,7 @@ import Hls from "hls.js";
 import {
   AlertTriangle,
   ChevronLeft,
+  Loader2,
   Play,
 } from "lucide-react";
 import type { Episode, Playback, PlayerTrack, SkipInterval } from "../../lib/types";
@@ -451,6 +452,10 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       off, controls never returned while the movie kept playing). */
   const overlayFocusedRef = useRef(false);
   const controlsVisibleRef = useRef(true);
+  /** Mirrors the Rust hit-test: the cursor is over our visible player
+      window. Unlike the focus flag, this is true while another app owns
+      the keyboard — hovering the player must still reveal the controls. */
+  const cursorOverPlayerRef = useRef(false);
   const dockRef = useRef<HTMLDivElement>(null);
   const hoverRef = useRef(true);
   const skipIntervalsRef = useRef<SkipInterval[]>([]);
@@ -549,7 +554,13 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     // in-window-rect check in the cursor poll).
     const clickedRecently = now - lastWindowClickAt.current < 3000;
     if (
-      (mainFocusedRef.current || overlayFocusedRef.current || clickedRecently) &&
+      (mainFocusedRef.current ||
+        overlayFocusedRef.current ||
+        clickedRecently ||
+        // Real pointer hover over our own player (Rust z-order hit-test):
+        // works after interacting with another app, without any click,
+        // and while another window owns the keyboard focus.
+        cursorOverPlayerRef.current) &&
       now - lastPokeEmit.current > 300
     ) {
       lastPokeEmit.current = now;
@@ -570,36 +581,39 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     if (engine !== "native") return;
     let disposed = false;
     let last: { x: number; y: number } | null = null;
+    let wasOver = false;
     const timer = window.setInterval(() => {
       void (async () => {
         try {
-          const pos = await cursorPosition();
+          const [pos, over] = await Promise.all([
+            cursorPosition(),
+            // Rust z-order hit-test (main/dock HWND under the cursor,
+            // skipping our own transparent dock). Focus-independent, so
+            // hovering works right after using another app — and it
+            // stays false when another window covers ours, so controls
+            // never get summoned over a different application.
+            api.cursorOverPlayer().catch(() => false),
+          ]);
           if (disposed) return;
-          // Only wake for cursor movement INSIDE the player window —
-          // moving the mouse over other apps must not summon controls.
-          const rect = windowRectRef.current;
-          const inside =
-            rect !== null &&
-            pos.x >= rect.x &&
-            pos.x <= rect.x + rect.width &&
-            pos.y >= rect.y &&
-            pos.y <= rect.y + rect.height;
-          if (
-            inside &&
-            last &&
-            (Math.abs(pos.x - last.x) > 4 || Math.abs(pos.y - last.y) > 4)
-          ) {
-            pokeControls();
-          }
+          cursorOverPlayerRef.current = over;
+          const moved =
+            last !== null &&
+            (Math.abs(pos.x - last.x) > 2 || Math.abs(pos.y - last.y) > 2);
           last = { x: pos.x, y: pos.y };
+          // Entering our window also wakes the controls, even without
+          // movement (the player may have just appeared under the
+          // pointer, e.g. when PiP opens or an episode advances).
+          if (over && (moved || !wasOver)) pokeControls();
+          wasOver = over;
         } catch {
           /* cursor polling is best-effort */
         }
       })();
-    }, 500);
+    }, 350);
     return () => {
       disposed = true;
       window.clearInterval(timer);
+      cursorOverPlayerRef.current = false;
     };
   }, [engine, pokeControls]);
 
@@ -1228,6 +1242,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       endedTitle: playback.episodeTitle || playback.media.title,
       countdown,
       advancing,
+      jumpLoading,
       autoSkipEnabled,
       autoplayNext,
       skipAutoLeft,
@@ -1259,7 +1274,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     // Option lists are read from the latest render closure; control polls
     // every 450ms re-run this effect and keep the overlay state fresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, control, upscaleMode, nightOn, fullscreen, ended, skipIntervals, countdown, advancing, episodePercents, pipOn, hud, skipAutoLeft, autoSkipEnabled, autoplayNext, nextMeta]);
+  }, [engine, control, upscaleMode, nightOn, fullscreen, ended, skipIntervals, countdown, advancing, jumpLoading, episodePercents, pipOn, hud, skipAutoLeft, autoSkipEnabled, autoplayNext, nextMeta]);
 
   useEffect(() => {
     if (engine !== "native") return;
@@ -2178,35 +2193,59 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     return () => window.clearTimeout(timer);
   }, [control.ready, engine, playback.stream.url, tryStreamFallback]);
 
-  /* Prefetch the next episode during the last 3 minutes so autoplay /
-     manual advance is instant instead of a fresh source search. The
-     result is keyed to the episode it was fetched FOR: a manual jump
-     while the request was in flight used to leave a different episode's
-     playback in the buffer, and the next auto-advance consumed it —
-     skipping a whole episode. */
+  /* Prefetch the next episode early so autoplay / manual advance is
+     instant instead of a fresh source search. The result is keyed to the
+     episode it was fetched FOR: a manual jump while the request was in
+     flight used to leave a different episode's playback in the buffer,
+     and the next auto-advance consumed it — skipping a whole episode.
+     The in-flight promise is kept too: pressing Next while the prefetch
+     was still running used to fire a SECOND identical search instead of
+     waiting for the one already underway. */
   const prefetchRef = useRef<{
     key: string;
     started: boolean;
     result: Playback | null;
-  }>({ key: "", started: false, result: null });
+    promise: Promise<Playback | null> | null;
+    failedAt: number;
+  }>({ key: "", started: false, result: null, promise: null, failedAt: 0 });
 
   const prefetchKey = `${playback.media.id}:${playback.season ?? 0}:${playback.episode ?? 0}`;
 
   useEffect(() => {
     if (!playback.next || control.duration <= 0) return;
-    if (control.time < control.duration - 180) return;
-    if (prefetchRef.current.started) return;
-    prefetchRef.current = { key: prefetchKey, started: true, result: null };
+    // Start early (as soon as playback is stable) instead of only in the
+    // final 3 minutes: episode→episode used to wait for a full provider
+    // search at the very end, which read as "the player froze". The
+    // prefetch is keyed to this episode, so a jump discards it.
+    if (control.time < 30 && control.time < control.duration - 240) return;
+    const state = prefetchRef.current;
+    if (state.key === prefetchKey && state.started) {
+      // Don't retry a failed lookup on every 450ms poll: a provider
+      // outage used to re-run the whole search dozens of times.
+      if (state.result || state.promise) return;
+      if (Date.now() - state.failedAt < 60_000) return;
+    }
     const nextFn = playback.next;
-    void nextFn()
+    const promise = nextFn();
+    prefetchRef.current = {
+      key: prefetchKey,
+      started: true,
+      result: null,
+      promise,
+      failedAt: 0,
+    };
+    void promise
       .then((prefetched) => {
         // The user may have jumped/advanced elsewhere meanwhile.
         if (prefetchRef.current.key !== prefetchKey) return;
         prefetchRef.current.result = prefetched;
+        prefetchRef.current.promise = null;
+        if (!prefetched) prefetchRef.current.failedAt = Date.now();
       })
       .catch(() => {
         if (prefetchRef.current.key !== prefetchKey) return;
-        prefetchRef.current.started = false;
+        prefetchRef.current.promise = null;
+        prefetchRef.current.failedAt = Date.now();
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [control.time, control.duration, playback]);
@@ -2218,17 +2257,54 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     advancingRef.current = true;
     const current = playbackRef.current;
     const currentKey = `${current.media.id}:${current.season ?? 0}:${current.episode ?? 0}`;
+    const inFlight = prefetchRef.current;
+    const sameEpisode = inFlight.key === currentKey;
     // Only consume a prefetch that belongs to THIS episode.
-    const prefetched =
-      prefetchRef.current.key === currentKey ? prefetchRef.current.result : null;
+    let prefetched = sameEpisode ? inFlight.result : null;
+    let prefetchSaysNo = false;
+    if (!prefetched && sameEpisode && inFlight.promise) {
+      // The prefetch is literally already running — wait for it instead
+      // of starting an identical search and paying for it twice.
+      setAdvancing(true);
+      try {
+        prefetched = await inFlight.promise;
+        prefetchSaysNo = !prefetched;
+      } catch {
+        prefetched = null;
+      }
+      if (disposedRef.current) {
+        advancingRef.current = false;
+        setAdvancing(false);
+        return;
+      }
+    }
     if (prefetched) {
-      prefetchRef.current = { key: "", started: false, result: null };
+      prefetchRef.current = {
+        key: "",
+        started: false,
+        result: null,
+        promise: null,
+        failedAt: 0,
+      };
       advancingRef.current = false;
+      setAdvancing(false);
       usePlayerStore.getState().replace(prefetched);
+      return;
+    }
+    if (prefetchSaysNo) {
+      // Authoritative "no next episode" from the prefetch — retrying
+      // would just replay the same failed lookup.
+      advancingRef.current = false;
+      setAdvancing(false);
+      if (!disposedRef.current) {
+        toast("Следующая серия не найдена", "info");
+        setCountdown(null);
+      }
       return;
     }
     if (!playback.next) {
       advancingRef.current = false;
+      setAdvancing(false);
       return;
     }
     setAdvancing(true);
@@ -3255,6 +3331,23 @@ export function PlayerSession({ playback }: { playback: Playback }) {
               backdrop={playback.media.backdrop}
             />
           )}
+
+          {/* Web engine buffering: centered ring while the stream stalls
+              after it already started (the play-button spinner is easy to
+              miss in the corner of the bar). Native uses the dock's veil
+              instead — the mpv surface hides this webview. */}
+          {engine === "web" &&
+            !webError &&
+            !ended &&
+            control.ready &&
+            control.buffering &&
+            !control.paused && (
+              <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center">
+                <span className="grid h-14 w-14 place-items-center rounded-full border border-white/[0.14] bg-black/55 text-white/80 shadow-[0_18px_50px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl">
+                  <Loader2 size={22} className="animate-spin" />
+                </span>
+              </div>
+            )}
 
           {/* No center buffering pill (by design): the play button in
               the controls shows the spinner while buffering. */}

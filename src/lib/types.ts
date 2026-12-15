@@ -255,8 +255,31 @@ export interface ProgressInput {
   voice?: string | null;
 }
 
-export interface TorrentFile {
-  id: number;
+/** Last provider/translation a title was played from, so episode→episode
+    and resume can jump straight to the same source. */
+export interface SourceMemory {
+  tmdbId: number;
+  mediaType: MediaType;
+  provider: string;
+  matchUrl: string;
+  translationUrl?: string | null;
+  translationName?: string | null;
+  translationKind?: string | null;
+  quality?: string | null;
+  updatedAt: string;
+}
+
+export interface SourceInput {
+  tmdbId: number;
+  mediaType: MediaType;
+  provider: string;
+  matchUrl: string;
+  translationUrl?: string | null;
+  translationName?: string | null;
+  translationKind?: string | null;
+  quality?: string | null;
+}
+export interface TorrentFile {  id: number;
   path: string;
   length: number;
   quality: string;

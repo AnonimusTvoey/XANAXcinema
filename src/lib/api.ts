@@ -18,6 +18,8 @@ import type {
   ProgressInput,
   ProviderInfo,
   ProviderStatus,
+  SourceInput,
+  SourceMemory,
   StreamHeader,
   StreamLink,
   SubtitleTrack,
@@ -133,8 +135,19 @@ export const api = {
     call<void>("progress_remove", { tmdbId, mediaType }),
   historyClear: () => call<void>("history_clear"),
 
+  /* sources */
+  sourceFor: (tmdbId: number, mediaType: string) =>
+    call<SourceMemory | null>("source_for", {
+      payload: { tmdbId, mediaType },
+    }),
+  sourceRemember: (payload: SourceInput) =>
+    call<void>("source_remember", { payload }),
+  sourceForget: (tmdbId: number, mediaType: string) =>
+    call<void>("source_forget", { tmdbId, mediaType }),
+
   /* native player */
   playerProbe: () => call<MpvAvailability>("player_probe"),
+  cursorOverPlayer: () => call<boolean>("win_cursor_over_player"),
   playerInit: (bounds: { x: number; y: number; width: number; height: number }) =>
     call<MpvAvailability>("player_init", { bounds }),
   playerDestroy: () => call<void>("player_destroy"),

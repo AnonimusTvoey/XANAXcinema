@@ -86,6 +86,13 @@ pub fn win_is_maximized(window: tauri::WebviewWindow) -> CmdResult<bool> {
     window.is_maximized().map_err(err)
 }
 
+/// Hover wake-up: true when the cursor is over the visible player window
+/// (main or dock), independent of the focused application.
+#[tauri::command]
+pub fn win_cursor_over_player(app: AppHandle) -> bool {
+    crate::player::cursor_over_player(&app)
+}
+
 #[tauri::command]
 pub fn app_quit(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
     state.quitting.store(true, Ordering::SeqCst);
@@ -588,7 +595,41 @@ pub async fn progress_remove(
 
 #[tauri::command]
 pub async fn history_clear(state: State<'_, AppState>) -> CmdResult<()> {
-    crate::db::progress::clear_all(&state.db).await.map_err(err)
+    crate::db::progress::clear_all(&state.db).await.map_err(err)?;
+    crate::db::sources::clear_all(&state.db).await.map_err(err)
+}
+
+/* ---------------------------------------------------------------- sources */
+
+#[tauri::command]
+pub async fn source_for(
+    state: State<'_, AppState>,
+    payload: ProgressKey,
+) -> CmdResult<Option<crate::db::sources::SourceMemory>> {
+    crate::db::sources::get(&state.db, payload.tmdb_id, &payload.media_type)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn source_remember(
+    state: State<'_, AppState>,
+    payload: crate::db::sources::SourceInput,
+) -> CmdResult<()> {
+    crate::db::sources::remember(&state.db, &payload)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn source_forget(
+    state: State<'_, AppState>,
+    tmdb_id: i64,
+    media_type: String,
+) -> CmdResult<()> {
+    crate::db::sources::remove(&state.db, tmdb_id, &media_type)
+        .await
+        .map_err(err)
 }
 
 /* ----------------------------------------------------------------- player */

@@ -14,11 +14,11 @@ use windows_sys::Win32::Foundation::{GetLastError, HWND, LRESULT, LPARAM, POINT,
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect,
-    GetForegroundWindow, GetWindowLongPtrW, GWL_EXSTYLE, GWLP_WNDPROC, IsIconic,
-    IsWindowVisible, SetWindowPos, SetWindowLongPtrW, ShowWindow, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WM_NCHITTEST, WNDPROC, WS_CHILD,
-    WS_CLIPSIBLINGS, WS_CLIPCHILDREN, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetAncestor, GetClientRect, GetCursorPos,
+    GetForegroundWindow, GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GWL_EXSTYLE,
+    GWLP_WNDPROC, GW_HWNDNEXT, GA_ROOT, IsIconic, IsWindowVisible, SetWindowPos,
+    SetWindowLongPtrW, ShowWindow, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE,
+    SW_SHOW, WM_NCHITTEST, WNDPROC, WS_CHILD, WS_CLIPSIBLINGS, WS_CLIPCHILDREN, WS_VISIBLE,
 };
 
 use crate::state::setting_of;
@@ -565,6 +565,82 @@ fn overlay_hwnd(app: &AppHandle) -> Option<HWND> {
     }
 }
 
+/// Whether the main player window is currently a topmost (always-on-top)
+/// window — true while the mini player / PiP is active.
+fn main_is_topmost(app: &AppHandle) -> bool {
+    match hwnd_of_main(app) {
+        Ok(hwnd) => unsafe {
+            GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & 0x0000_0008 != 0
+        },
+        Err(_) => false,
+    }
+}
+
+/// True when the physical cursor is over the visible player window.
+/// Used by the hover wake-up path so controls appear even when another
+/// application owns the keyboard focus (second monitor, browser focused).
+/// The dock window is always-on-top and glued over the video, so
+/// `WindowFromPoint` alone would always answer "ours" — we walk the
+/// top-level z-order instead, skipping our own dock, and stop at the
+/// first visible window under the cursor. That answers the real
+/// question: is OUR player the thing the user is pointing at?
+pub fn cursor_over_player(app: &AppHandle) -> bool {
+    let Ok(main) = hwnd_of_main(app) else {
+        return false;
+    };
+    let overlay = overlay_hwnd(app);
+    unsafe {
+        if IsWindowVisible(main) == 0 || IsIconic(main) != 0 {
+            return false;
+        }
+        let mut point = POINT { x: 0, y: 0 };
+        if GetCursorPos(&mut point) == 0 {
+            return false;
+        }
+        let contains = |hwnd: HWND| -> bool {
+            let mut rect = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            GetWindowRect(hwnd, &mut rect) != 0
+                && point.x >= rect.left
+                && point.x < rect.right
+                && point.y >= rect.top
+                && point.y < rect.bottom
+        };
+        let root_of = |hwnd: HWND| -> HWND {
+            let root = GetAncestor(hwnd, GA_ROOT);
+            if root.is_null() {
+                hwnd
+            } else {
+                root
+            }
+        };
+        let main_root = root_of(main);
+        let overlay_root = overlay.map(root_of);
+        let mut hwnd = GetTopWindow(std::ptr::null_mut());
+        let mut guard = 0;
+        while !hwnd.is_null() && guard < 4096 {
+            guard += 1;
+            // Our transparent dock is skipped: it covers the whole video
+            // area and would otherwise shadow the real window beneath it.
+            if Some(root_of(hwnd)) != overlay_root
+                && IsWindowVisible(hwnd) != 0
+                && IsIconic(hwnd) == 0
+                && contains(hwnd)
+            {
+                return root_of(hwnd) == main_root;
+            }
+            hwnd = GetWindow(hwnd, GW_HWNDNEXT);
+        }
+        // Fallback: the window under the cursor is not enumerable
+        // (owned popups, shell surfaces) — use the plain rectangle.
+        contains(main)
+    }
+}
+
 const HWND_TOPMOST: HWND = -1isize as HWND;
 
 /// Glue the (top-level, transparent) dock window exactly over the main
@@ -669,6 +745,10 @@ pub fn hide_overlay_unless_foreground(app: &AppHandle) {
                 && !foreground_unknown
                 && Some(foreground) != main
                 && Some(foreground) != overlay
+                // Hover is explicit intent: keep the controls available
+                // while the pointer is actually over our player, even
+                // when another app owns focus (second monitor).
+                && !cursor_over_player(&app2)
             {
                 hide_overlay(&app2);
             }
@@ -905,6 +985,14 @@ impl MpvState {
         // the dock whenever neither main nor dock owns the foreground
         // (or main is minimized/hidden). Show paths (focus regain,
         // wake poke) re-show it.
+        //
+        // Two exceptions keep the mini player usable:
+        //  • PiP makes main topmost BY DESIGN; the dock must stay,
+        //    otherwise the mini player loses its controls entirely while
+        //    the user watches something else in a browser.
+        //  • The pointer actually being over the player is explicit
+        //    intent — hovering must reveal controls without a click and
+        //    regardless of which app owns the keyboard focus.
         let alive_watch = alive.clone();
         let app_watch = app.clone();
         thread::spawn(move || {
@@ -929,7 +1017,9 @@ impl MpvState {
                     let foreground_unknown = foreground.is_null();
                     let ours =
                         Some(foreground) == main || Some(foreground) == Some(overlay);
-                    if main_hidden || (!ours && !foreground_unknown) {
+                    let pinned = main_is_topmost(&app_watch);
+                    let hovering = !pinned && cursor_over_player(&app_watch);
+                    if main_hidden || (!pinned && !ours && !foreground_unknown && !hovering) {
                         if IsWindowVisible(overlay) != 0 {
                             ShowWindow(overlay, SW_HIDE);
                         }

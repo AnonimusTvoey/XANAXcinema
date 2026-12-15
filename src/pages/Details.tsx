@@ -1088,13 +1088,21 @@ export function Details() {
           const fetched = await fetchStreams(providerId, tr.url || matchUrl, ts, te);
           if (!fetched.length) return null;
           const best = pickBestStream(fetched, get("default_quality", "1080p"));
-          let title: string | undefined;
-          try {
-            const items = await api.season(tmdbId, ts);
-            title =
-              items.find((item) => item.episodeNumber === te)?.name || undefined;
-          } catch {
-            title = undefined;
+          // Episode title from the already-loaded list (same season) —
+          // a fresh TMDB round-trip sat in the critical path of every
+          // next/prev/jump and made transitions feel slower than they are.
+          let title: string | undefined =
+            ts === effectiveSeason
+              ? episodes.find((item) => item.episodeNumber === te)?.name
+              : undefined;
+          if (!title) {
+            try {
+              const items = await api.season(tmdbId, ts);
+              title =
+                items.find((item) => item.episodeNumber === te)?.name || undefined;
+            } catch {
+              title = undefined;
+            }
           }
           const resumeItem = resumeFor(ts, te);
           const nNext = episodeNeighbour(seasonList, ts, te, 1);
@@ -1150,6 +1158,108 @@ export function Details() {
       ): Promise<Playback | null> => {
         try {
           if (!data) return null;
+          /** Shared tail: title lookup (local list first), navigation,
+              remembered-source write and the Playback object. */
+          const finish = async (
+            providerId: string,
+            matchUrl: string,
+            tr: Translation,
+            fetched: StreamLink[],
+          ): Promise<Playback> => {
+            const best = pickBestStream(fetched, get("default_quality", "1080p"));
+            let title: string | undefined =
+              ts === effectiveSeason
+                ? episodes.find((item) => item.episodeNumber === te)?.name
+                : undefined;
+            if (!title) {
+              try {
+                const items = await api.season(tmdbId, ts);
+                title =
+                  items.find((item) => item.episodeNumber === te)?.name || undefined;
+              } catch {
+                title = undefined;
+              }
+            }
+            const navNext = episodeNeighbour(seasonList, ts, te, 1);
+            const navPrev = episodeNeighbour(seasonList, ts, te, -1);
+            if (isTauri()) {
+              void api
+                .sourceRemember({
+                  tmdbId,
+                  mediaType: type,
+                  provider: providerId,
+                  matchUrl,
+                  translationUrl: tr.url || null,
+                  translationName: tr.name,
+                  translationKind: tr.kind,
+                  quality: best.quality ?? null,
+                })
+                .catch(() => undefined);
+            }
+            return {
+              media,
+              stream: { ...best, voice: tr.name },
+              streams: fetched,
+              alternates: undefined,
+              startedAt: resumeFor(ts, te)?.position ?? 0,
+              season: ts,
+              episode: te,
+              episodeTitle: title,
+              seasons: seasonList,
+              next: navNext
+                ? () => buildViaSearch(navNext.season, navNext.episode)
+                : undefined,
+              prev: navPrev
+                ? () => buildViaSearch(navPrev.season, navPrev.episode)
+                : undefined,
+              jumpTo: (js: number, je: number) => buildViaSearch(js, je),
+            };
+          };
+
+          // Remembered source first: the next episode/jump is almost
+          // always served by the provider that played the previous one,
+          // so this turns a full multi-provider search into one call.
+          if (isTauri()) {
+            const memory = await api.sourceFor(tmdbId, type).catch(() => null);
+            if (memory?.provider && memory.matchUrl) {
+              try {
+                const trs = await api
+                  .providerTranslations(memory.provider, memory.matchUrl)
+                  .catch(() => [] as Translation[]);
+                const tr =
+                  preferredTranslation(trs) ??
+                  matchVoice(trs, memory.translationName ?? undefined) ??
+                  pickTranslation(trs) ??
+                  (memory.translationUrl
+                    ? {
+                        id: memory.translationUrl,
+                        name: memory.translationName ?? "Озвучка",
+                        kind: memory.translationKind ?? "voice",
+                        url: memory.translationUrl,
+                      }
+                    : null);
+                if (tr) {
+                  const fetched = await fetchStreams(
+                    memory.provider,
+                    tr.url || memory.matchUrl,
+                    ts,
+                    te,
+                  );
+                  if (fetched.length > 0) {
+                    return await finish(
+                      memory.provider,
+                      memory.matchUrl,
+                      tr,
+                      fetched,
+                    );
+                  }
+                }
+              } catch {
+                /* stale memory: run the full search below */
+              }
+            }
+          }
+
           // Direct silent search — NOT runSearch: that helper resets
           // panel state (statuses/streams/selection) and toasts on
           // empty results, which would fire DURING playback when the
@@ -1214,35 +1324,7 @@ export function Details() {
               te,
             );
             if (!fetched.length) continue;
-            const best = pickBestStream(fetched, get("default_quality", "1080p"));
-            let title: string | undefined;
-            try {
-              const items = await api.season(tmdbId, ts);
-              title =
-                items.find((item) => item.episodeNumber === te)?.name || undefined;
-            } catch {
-              title = undefined;
-            }
-            const navNext = episodeNeighbour(seasonList, ts, te, 1);
-            const navPrev = episodeNeighbour(seasonList, ts, te, -1);
-            return {
-              media,
-              stream: { ...best, voice: tr.name },
-              streams: fetched,
-              alternates: undefined,
-              startedAt: resumeFor(ts, te)?.position ?? 0,
-              season: ts,
-              episode: te,
-              episodeTitle: title,
-              seasons: seasonList,
-              next: navNext
-                ? () => buildViaSearch(navNext.season, navNext.episode)
-                : undefined,
-              prev: navPrev
-                ? () => buildViaSearch(navPrev.season, navPrev.episode)
-                : undefined,
-              jumpTo: (js: number, je: number) => buildViaSearch(js, je),
-            };
+            return await finish(cand.status.provider, cand.match.url, tr, fetched);
           }
           return null;
         } catch {
@@ -1295,6 +1377,23 @@ export function Details() {
         streamUrl: currentStream.url,
         extraCandidates: options.extraCandidates,
       });
+      // Remember the exact source + dub so the next episode (and a resume
+      // from Continue Watching) can skip the multi-second provider search
+      // and go straight back to the same working Good match.
+      if (isTauri() && providerId && matchUrl) {
+        void api
+          .sourceRemember({
+            tmdbId,
+            mediaType: type,
+            provider: providerId,
+            matchUrl,
+            translationUrl: translation?.url ?? null,
+            translationName: translation?.name ?? null,
+            translationKind: translation?.kind ?? null,
+            quality: currentStream.quality ?? null,
+          })
+          .catch(() => undefined);
+      }
     },
     [
       buildMedia,
@@ -1516,6 +1615,71 @@ export function Details() {
         // (Play appeared dead with the splash simply closing).
       }
       if (cancelled()) return;
+      // Remembered source: a title's last working provider/dub often
+      // still has the next episode. Trying it first turns episode→episode
+      // and Continue Watching resumes from a full multi-provider search
+      // (seconds) into one provider call. Any failure falls through to
+      // the normal search silently.
+      if (isTauri()) {
+        const memory = await api.sourceFor(tmdbId, type).catch(() => null);
+        if (cancelled()) return;
+        if (memory?.provider && memory.matchUrl) {
+          try {
+            const trs = await api
+              .providerTranslations(memory.provider, memory.matchUrl)
+              .catch(() => [] as Translation[]);
+            const remembered =
+              trs.find((t) => t.url && t.url === memory.translationUrl) ??
+              matchVoice(trs, memory.translationName ?? undefined);
+            const tr: Translation | undefined =
+              preferredTranslation(trs) ??
+              remembered ??
+              pickTranslation(trs) ??
+              (memory.translationUrl
+                ? {
+                    id: memory.translationUrl,
+                    name: memory.translationName ?? "Озвучка",
+                    kind: memory.translationKind ?? "voice",
+                    url: memory.translationUrl,
+                  }
+                : undefined);
+            const list = await fetchStreams(
+              memory.provider,
+              tr?.url || memory.matchUrl,
+              isTv ? s : 0,
+              isTv ? e : 0,
+            );
+            if (cancelled()) return;
+            if (list.length > 0) {
+              let title: string | undefined;
+              if (isTv && s !== effectiveSeason) {
+                try {
+                  const items = await api.season(tmdbId, s);
+                  title =
+                    items.find((item) => item.episodeNumber === e)?.name || undefined;
+                } catch {
+                  title = undefined;
+                }
+              }
+              if (cancelled()) return;
+              await playStream(pickBestStream(list, get("default_quality", "1080p")), list, {
+                season: isTv ? s : undefined,
+                episode: isTv ? e : undefined,
+                episodeTitle: title,
+                providerId: memory.provider,
+                translation: tr,
+                matchUrl: memory.matchUrl,
+                allTranslations: trs.length ? trs : undefined,
+                startToken: token,
+              });
+              return;
+            }
+          } catch {
+            /* stale memory: fall through to the search below */
+          }
+        }
+      }
+      if (cancelled()) return;
       const searched =
         isCurrentSelection && statuses
           ? statuses
@@ -1556,6 +1720,9 @@ export function Details() {
       runSearch,
       openBest,
       tmdbId,
+      fetchStreams,
+      preferredTranslation,
+      pickTranslation,
     ],
   );
 

@@ -24,6 +24,7 @@ import {
 } from "./PlayerControls";
 import { cn } from "../../lib/utils";
 import { api } from "../../lib/api";
+import logoUrl from "../../assets/logo.png";
 import type { Episode, SeasonSummary } from "../../lib/types";
 
 interface DockState {
@@ -53,6 +54,8 @@ interface DockState {
   endedTitle?: string;
   countdown?: number | null;
   advancing?: boolean;
+  /** Episode picker is fetching a jump target: same veil as advancing. */
+  jumpLoading?: boolean;
   mediaTitle?: string;
   subtitle?: string;
   seasons?: SeasonSummary[];
@@ -680,28 +683,99 @@ export function PlayerOverlayDock() {
         </>
       )}
 
-      {/* Opening/loading feedback. Deliberately gated on `!ready`: the
-          paused disc below is gated on `ready`, so the two can never be
-          centered at once (that overlap produced the garbled glyph from
-          the bug report). */}
+      {/* Opening/loading veil. The mpv surface renders ABOVE the main
+          webview, so the in-page loading splash is invisible in native
+          mode — the dock (a separate topmost window) has to own it,
+          otherwise the user stares at a frozen black frame with no
+          feedback while the next episode resolves. Gated on `!ready`,
+          `advancing` and `jumpLoading` so a slow source search shows the
+          same obvious "Загружаем серию…" state as the initial open. */}
       <AnimatePresence>
-        {dock.buffering && !dock.ready && (
+        {(dock.advancing || dock.jumpLoading || !dock.ready) && (
           <motion.div
-            key="loading-pill"
+            key="loading-veil"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.22 }}
+            className="pointer-events-none absolute inset-0 z-30 grid place-items-center overflow-hidden bg-black"
+          >
+            {dock.mediaBackdrop && (
+              <img
+                src={dock.mediaBackdrop}
+                alt=""
+                className="absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-2xl"
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/80 to-black" />
+            <div className="relative flex flex-col items-center px-6 text-center">
+              <motion.img
+                src={logoUrl}
+                alt=""
+                draggable={false}
+                initial={{ opacity: 0, scale: 0.85, y: 12 }}
+                animate={{ opacity: 1, scale: [1, 1.045, 1], y: 0 }}
+                transition={{
+                  opacity: { duration: 0.3 },
+                  scale: { duration: 2.2, repeat: Infinity, ease: "easeInOut" },
+                  y: { type: "spring", stiffness: 260, damping: 22 },
+                }}
+                className={cn(
+                  "rounded-[22px] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/10",
+                  dock.pip ? "h-9 w-9 rounded-[10px]" : "h-[76px] w-[76px]",
+                )}
+              />
+              <p
+                className={cn(
+                  "mt-4 max-w-[480px] truncate font-semibold text-white/90",
+                  dock.pip ? "text-[12px]" : "text-[16px]",
+                )}
+              >
+                {dock.advancing || dock.jumpLoading
+                  ? "Загружаем серию…"
+                  : dock.mediaTitle || "Загрузка потока…"}
+              </p>
+              {dock.subtitle && !dock.pip && (
+                <p className="mt-1 max-w-[520px] truncate text-[11.5px] text-white/40">
+                  {dock.subtitle}
+                </p>
+              )}
+              <div
+                className={cn(
+                  "mt-5 h-[3px] overflow-hidden rounded-full bg-white/[0.10]",
+                  dock.pip ? "w-[110px]" : "w-[180px]",
+                )}
+              >
+                <motion.div
+                  className="h-full w-[42%] rounded-full bg-white"
+                  animate={{ x: ["-110%", "260%"] }}
+                  transition={{ duration: 1.35, repeat: Infinity, ease: "easeInOut" }}
+                />
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Mid-playback buffering: a quiet centered spinner over the frozen
+          frame (the play-button spinner alone was easy to miss). */}
+      <AnimatePresence>
+        {dock.buffering && dock.ready && !dock.paused && (
+          <motion.div
+            key="buffering-ring"
             initial={{ opacity: 0, scale: 0.92 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.94 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.2 }}
             className="pointer-events-none absolute inset-0 z-20 grid place-items-center"
           >
             <span
               className={cn(
-                "flex items-center gap-2 rounded-full border border-white/[0.14] bg-black/60 text-white/75 shadow-[0_18px_50px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl",
-                dock.pip ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-[12px]",
+                "grid place-items-center rounded-full border border-white/[0.14] bg-black/55 text-white/80 shadow-[0_18px_50px_-18px_rgba(0,0,0,0.9)] backdrop-blur-xl",
+                dock.pip ? "h-9 w-9" : "h-14 w-14",
               )}
             >
-              <Loader2 size={dock.pip ? 13 : 15} className="animate-spin" />
-              Загрузка…
+              <Loader2 size={dock.pip ? 15 : 22} className="animate-spin" />
             </span>
           </motion.div>
         )}

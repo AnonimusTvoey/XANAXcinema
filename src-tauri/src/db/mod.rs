@@ -10,6 +10,7 @@ use sqlx::SqlitePool;
 pub mod library;
 pub mod progress;
 pub mod settings;
+pub mod sources;
 
 const SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS settings (
@@ -48,6 +49,18 @@ const SCHEMA: &[&str] = &[
         PRIMARY KEY (tmdb_id, media_type, season, episode)
     );",
     "CREATE INDEX IF NOT EXISTS idx_progress_updated ON progress(updated_at DESC);",
+    "CREATE TABLE IF NOT EXISTS sources (
+        tmdb_id          INTEGER NOT NULL,
+        media_type       TEXT NOT NULL,
+        provider         TEXT NOT NULL,
+        match_url        TEXT NOT NULL,
+        translation_url  TEXT,
+        translation_name TEXT,
+        translation_kind TEXT,
+        quality          TEXT,
+        updated_at       TEXT NOT NULL,
+        PRIMARY KEY (tmdb_id, media_type)
+    );",
 ];
 
 pub async fn init(path: &Path) -> Result<SqlitePool> {
