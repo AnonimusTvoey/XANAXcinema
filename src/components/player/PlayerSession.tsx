@@ -353,6 +353,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
   const [skipNonce, setSkipNonce] = useState(0);
   const skipFetchedKey = useRef<string | null>(null);
   const skipFetchedDur = useRef(0);
+  /** Monotonic fetch sequence: a completed fetch applies its result
+      unless a NEWER fetch superseded it. Effect cleanup (duration
+      estimate jitter during load) must NOT cancel application — that
+      race permanently produced empty candidates (skip button never
+      appeared) because the fetched-key guard then blocked refetch. */
+  const skipFetchSeq = useRef(0);
   /** Auto-skip ("Netflix-style") countdown state. */
   const AUTO_SKIP_SECONDS = 6;
   const autoSkipEnabled = settings.getBool("auto_skip_intro", true);
@@ -1995,6 +2001,12 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         streams: known ? playback.streams : [next, ...(playback.streams ?? [])],
         startedAt: controlRef.current.time,
       });
+      // Remember the chosen dub across next/prev/jump (the builders
+      // captured the originally-selected translation in closures).
+      usePlayerStore.getState().setVoicePreference({
+        providerId: next.provider,
+        voice: next.voice ?? "",
+      });
     },
     [playback],
   );
@@ -2036,6 +2048,34 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       lastWorkingStreamUrl = playback.stream.url;
     }
   }, [control.ready, control.duration, playback.stream.url]);
+
+  /* Stall watchdog: a dead stream URL (e.g. built by a wrong-translation
+     fetch after an episode switch) buffers forever at 0:00 — the
+     spinner spins and nothing ever plays or errors. If buffering
+     persists past 15s while not paused, fall back to the next
+     candidate stream (once per stream, guarded inside the fallback). */
+  const bufferingSinceRef = useRef(0);
+  useEffect(() => {
+    if (control.buffering && !control.paused) {
+      if (!bufferingSinceRef.current) {
+        bufferingSinceRef.current = performance.now();
+      }
+    } else {
+      bufferingSinceRef.current = 0;
+    }
+  }, [control.buffering, control.paused]);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (
+        bufferingSinceRef.current &&
+        performance.now() - bufferingSinceRef.current > 15000
+      ) {
+        bufferingSinceRef.current = 0;
+        tryStreamFallback();
+      }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [tryStreamFallback]);
 
   // A stream that never becomes ready (dead token, 403, hangs in mpv
   // with buffering=false) must still fall back: arm on !ready alone,
@@ -2249,16 +2289,16 @@ export function PlayerSession({ playback }: { playback: Playback }) {
     }
     skipFetchedKey.current = key;
     skipFetchedDur.current = fetchedFor;
+    const seq = ++skipFetchSeq.current;
     // New episode: drop the previous episode's timings immediately so a
     // stale skip button can never show for footage it does not describe.
     setSkipCandidates([]);
     setChapterCandidates([]);
     setSkipIntervals([]);
     chaptersKeyRef.current = null;
-    let active = true;
     let retryTimer: number | undefined;
     const finish = (candidates: SkipCandidate[]) => {
-      if (!active) return;
+      if (seq !== skipFetchSeq.current) return;
       setSkipCandidates(candidates);
       // Empty result: AniList/AniSkip/IntroDB misses are often transient
       // (or the first duration estimate was off) — retry once after a
@@ -2267,7 +2307,7 @@ export function PlayerSession({ playback }: { playback: Playback }) {
         skipRetryKey.current = key;
         skipFetchedKey.current = null;
         retryTimer = window.setTimeout(() => {
-          if (active) setSkipNonce((value) => value + 1);
+          setSkipNonce((value) => value + 1);
         }, 5000);
       }
     };
@@ -2379,7 +2419,6 @@ export function PlayerSession({ playback }: { playback: Playback }) {
       finish([...fromAniSkip, ...fromIntroDb, ...providerTimings]),
     );
     return () => {
-      active = false;
       if (retryTimer) window.clearTimeout(retryTimer);
     };
   }, [playback, engine, control.duration, skipNonce]);

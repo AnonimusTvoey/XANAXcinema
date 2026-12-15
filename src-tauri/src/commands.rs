@@ -816,8 +816,20 @@ pub async fn skip_times(state: State<'_, AppState>, payload: SkipRequest) -> Cmd
     // carries its own reference episodeLength for frontend scaling.
     let ours = payload.duration.unwrap_or(0.0).ceil() as i64;
     let mut lengths: Vec<i64> = Vec::new();
-    for len in [ours, 1420, 1320, 1440, 1500, 1200] {
-        if len > 0 && !lengths.contains(&len) {
+    // AniSkip matches submissions within a narrow window around the
+    // requested length (observed: 1400 hit a 1388s submission, 1420
+    // missed it), and episodeLength=0 returns the best submission
+    // regardless — probe ours ±15s, common lengths, then 0 last. The
+    // frontend re-verifies/scales by refDuration and discards cuts
+    // from a different version, so a loose candidate is safe.
+    let mut probes: Vec<i64> = vec![ours];
+    if ours > 20 {
+        probes.push(ours - 15);
+        probes.push(ours + 15);
+    }
+    probes.extend([1420, 1320, 1440, 1500, 1200, 0]);
+    for len in probes {
+        if len >= 0 && !lengths.contains(&len) {
             lengths.push(len);
         }
     }
